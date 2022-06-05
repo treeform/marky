@@ -5,5 +5,5 @@ license     = "MIT"
 
 srcDir = "src"
 
-requires "jsony"
 requires "nim >= 1.2.2"
+requires "jsony >= 1.1.3"
