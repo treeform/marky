@@ -1,7 +1,9 @@
-# You can use this nim template to jump start your nim library or project.
+# Markdown written in nim.
 
-This template includes:
-* MIT licence
-* src directory and a private common.nim
-* test directory
-* GitHub Actions to run the tests on GitHub
+`nimble install marky`
+
+![Github Actions](https://github.com/treeform/marky/workflows/Github%20Actions/badge.svg)
+
+[API reference](https://nimdocs.com/treeform/marky)
+
+# About
