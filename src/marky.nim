@@ -110,19 +110,21 @@ proc plainText(nodes: seq[Node]): string =
     else:
       result.add(plainText(node.children))
 
+const YoutubePrefixes = [
+  "https://www.youtube.com/watch?v=",
+  "https://youtube.com/watch?v=",
+  "https://youtu.be/",
+  "https://www.youtube.com/embed/",
+  "https://youtube.com/embed/",
+  "http://www.youtube.com/watch?v=",
+  "http://youtu.be/",
+  "http://www.youtube.com/embed/",
+]
+
 proc youtubeId(url: string): string =
   ## Returns the video id if url points at a YouTube video, else "".
   var rest = url
-  for prefix in [
-    "https://www.youtube.com/watch?v=",
-    "https://youtube.com/watch?v=",
-    "https://youtu.be/",
-    "https://www.youtube.com/embed/",
-    "https://youtube.com/embed/",
-    "http://www.youtube.com/watch?v=",
-    "http://youtu.be/",
-    "http://www.youtube.com/embed/",
-  ]:
+  for prefix in YoutubePrefixes:
     if url.startsWith(prefix):
       rest = url[prefix.len .. ^1]
       var id = ""
@@ -428,13 +430,13 @@ proc isSafeUrl*(url: string): bool =
       return true
   true
 
-proc toHtml*(node: Node): string
+proc toHtml*(node: Node): string {.gcsafe.}
 
-proc childrenHtml(node: Node): string =
+proc childrenHtml(node: Node): string {.gcsafe.} =
   for child in node.children:
     result.add(toHtml(child))
 
-proc toHtml*(node: Node): string =
+proc toHtml*(node: Node): string {.gcsafe.} =
   ## Renders a node tree as HTML. All text and URLs are escaped and links
   ## with unsafe schemes are rendered as their text only.
   case node.kind

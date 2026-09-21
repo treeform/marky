@@ -263,3 +263,9 @@ doAssert html("[http://x.y/\n](http://x.y/)") ==
   "<p><a href=\"http://x.y/\">http://x.y/</a></p>\n"
 doAssert html("[\na\n](b)") == "<p><a href=\"b\">a</a></p>\n"
 echo "All edge case tests passed."
+
+echo "Testing markdownToHtml is GC-safe for threaded servers."
+proc renderInHandler(text: string): string {.gcsafe.} =
+  markdownToHtml(text)
+doAssert renderInHandler("**ok**") == "<p><strong>ok</strong></p>\n"
+echo "All tests passed."
