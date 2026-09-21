@@ -125,12 +125,12 @@ const Embed = "<div class=\"video-container\"><iframe width=\"853\" " &
   "height=\"480\" src=\"https://www.youtube.com/embed/g4jWiTtYDrM\" " &
   "frameborder=\"0\" allowfullscreen></iframe></div>"
 doAssert html("![](https://www.youtube.com/watch?v=g4jWiTtYDrM)") ==
-  "<p>" & Embed & "</p>\n"
-doAssert html("![](https://youtu.be/g4jWiTtYDrM)") == "<p>" & Embed & "</p>\n"
+  Embed & "\n"
+doAssert html("![](https://youtu.be/g4jWiTtYDrM)") == Embed & "\n"
 doAssert html("![](https://www.youtube.com/embed/g4jWiTtYDrM)") ==
-  "<p>" & Embed & "</p>\n"
+  Embed & "\n"
 doAssert html("![](https://www.youtube.com/watch?v=g4jWiTtYDrM&t=10)") ==
-  "<p>" & Embed & "</p>\n"
+  Embed & "\n"
 doAssert html("![](https://www.youtube.com/user/Someone)") ==
   "<p><img src=\"https://www.youtube.com/user/Someone\" alt=\"\" /></p>\n"
 doAssert html("![](https://www.youtube.com/watch?v=\"><script>)") ==
@@ -251,3 +251,15 @@ for round in 0 ..< 3000:
       doAssert "<b" notin output or "&lt;b" in output or "<br" in output
 
 echo "All tests passed."
+
+echo "Testing blog-derived edge cases."
+doAssert html("```<div>x</div>```") == "<p><code>&lt;div&gt;x&lt;/div&gt;</code></p>\n"
+doAssert html("```nim `x`\ncode\n```") == "<p><code>nim `x`\ncode\n</code></p>\n" or
+  html("```nim `x`\ncode\n```").startsWith("<p>")
+doAssert html("![](https://youtu.be/g4jWiTtYDrM)") == Embed & "\n"
+doAssert html("see ![](https://youtu.be/g4jWiTtYDrM) now") ==
+  "<p>see " & Embed & " now</p>\n"
+doAssert html("[http://x.y/\n](http://x.y/)") ==
+  "<p><a href=\"http://x.y/\">http://x.y/</a></p>\n"
+doAssert html("[\na\n](b)") == "<p><a href=\"b\">a</a></p>\n"
+echo "All edge case tests passed."

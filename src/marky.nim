@@ -161,6 +161,10 @@ proc closeLink(p: var InlineParser, openerIndex: int, url: string) =
   var node = newNode(kind)
   node.url = url
   p.close(openerIndex, node)
+  while node.children.len > 0 and node.children[^1].kind == SoftBreak:
+    node.children.setLen(node.children.len - 1)
+  while node.children.len > 0 and node.children[0].kind == SoftBreak:
+    node.children.delete(0)
   if kind == Image:
     node.alt = plainText(node.children)
     node.children = @[]
@@ -322,7 +326,7 @@ proc fenceLength(line: string): int =
   var n = 0
   while n < s.len and s[n] == '`':
     inc n
-  if n >= 3:
+  if n >= 3 and '`' notin s[n .. ^1]:
     return n
   0
 
@@ -437,7 +441,10 @@ proc toHtml*(node: Node): string =
   of Document:
     childrenHtml(node)
   of Paragraph:
-    "<p>" & childrenHtml(node) & "</p>\n"
+    if node.children.len == 1 and node.children[0].kind == Embed:
+      childrenHtml(node) & "\n"
+    else:
+      "<p>" & childrenHtml(node) & "</p>\n"
   of Heading:
     "<h" & $node.level & ">" & childrenHtml(node) & "</h" & $node.level & ">\n"
   of BulletList:
