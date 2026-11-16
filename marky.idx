@@ -1,0 +1,40 @@
+nimTitle	marky	marky.html	module marky		0
+nim	MaxInputSize	marky.html#MaxInputSize	const MaxInputSize		11
+nim	MaxNesting	marky.html#MaxNesting	const MaxNesting		13
+nim	MaxUrlLength	marky.html#MaxUrlLength	const MaxUrlLength		15
+nim	MaxTableCells	marky.html#MaxTableCells	const MaxTableCells		17
+nim	MarkyError	marky.html#MarkyError	object MarkyError		21
+nim	Document	marky.html#Document	NodeKind.Document		24
+nim	Paragraph	marky.html#Paragraph	NodeKind.Paragraph		24
+nim	Heading	marky.html#Heading	NodeKind.Heading		24
+nim	Blockquote	marky.html#Blockquote	NodeKind.Blockquote		24
+nim	ThematicBreak	marky.html#ThematicBreak	NodeKind.ThematicBreak		24
+nim	BulletList	marky.html#BulletList	NodeKind.BulletList		24
+nim	ListItem	marky.html#ListItem	NodeKind.ListItem		24
+nim	CodeBlock	marky.html#CodeBlock	NodeKind.CodeBlock		24
+nim	Text	marky.html#Text	NodeKind.Text		24
+nim	Strong	marky.html#Strong	NodeKind.Strong		24
+nim	Emphasis	marky.html#Emphasis	NodeKind.Emphasis		24
+nim	Strikethrough	marky.html#Strikethrough	NodeKind.Strikethrough		24
+nim	Code	marky.html#Code	NodeKind.Code		24
+nim	Link	marky.html#Link	NodeKind.Link		24
+nim	Image	marky.html#Image	NodeKind.Image		24
+nim	Embed	marky.html#Embed	NodeKind.Embed		24
+nim	SoftBreak	marky.html#SoftBreak	NodeKind.SoftBreak		24
+nim	HardBreak	marky.html#HardBreak	NodeKind.HardBreak		24
+nim	Table	marky.html#Table	NodeKind.Table		24
+nim	TableRow	marky.html#TableRow	NodeKind.TableRow		24
+nim	TableCell	marky.html#TableCell	NodeKind.TableCell		24
+nim	NodeKind	marky.html#NodeKind	enum NodeKind		24
+nim	DefaultAlignment	marky.html#DefaultAlignment	TableAlignment.DefaultAlignment		47
+nim	LeftAlignment	marky.html#LeftAlignment	TableAlignment.LeftAlignment		47
+nim	CenterAlignment	marky.html#CenterAlignment	TableAlignment.CenterAlignment		47
+nim	RightAlignment	marky.html#RightAlignment	TableAlignment.RightAlignment		47
+nim	TableAlignment	marky.html#TableAlignment	enum TableAlignment		47
+nim	Node	marky.html#Node	type Node		50
+nim	parseInlines	marky.html#parseInlines,string	proc parseInlines(text: string): seq[Node]		648
+nim	parseMarkdown	marky.html#parseMarkdown,string	proc parseMarkdown(text: string): Node		1088
+nim	escapeHtml	marky.html#escapeHtml,string	proc escapeHtml(text: string): string		1103
+nim	isSafeUrl	marky.html#isSafeUrl,string	proc isSafeUrl(url: string): bool		1114
+nim	toHtml	marky.html#toHtml,Node	proc toHtml(node: Node): string		1131
+nim	markdownToHtml	marky.html#markdownToHtml,string	proc markdownToHtml(text: string): string		1225
