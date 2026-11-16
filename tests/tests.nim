@@ -1,6 +1,7 @@
-import std/strutils, marky
+import std/strutils, marky, test_extensions, test_quotes, test_tables
 
 proc html(text: string): string =
+  ## Renders a complete Markdown sample.
   markdownToHtml(text)
 
 echo "Testing paragraphs."
@@ -58,10 +59,10 @@ doAssert html("a**") == "<p>a**</p>\n"
 doAssert html("2 ** 3 ** 4") == "<p>2 ** 3 ** 4</p>\n"
 doAssert html("** a**") == "<p>** a**</p>\n"
 doAssert html("**a **") == "<p>**a **</p>\n"
-doAssert html("*single*") == "<p>*single*</p>\n"
+doAssert html("*single*") == "<p><em>single</em></p>\n"
 doAssert html("**a `**` b**") == "<p><strong>a <code>**</code> b</strong></p>\n"
 doAssert html("**a\nb**") == "<p><strong>a\nb</strong></p>\n"
-doAssert html("****") == "<p>****</p>\n"
+doAssert html("****") == "<hr />\n"
 doAssert html("**[a](b)**") == "<p><strong><a href=\"b\">a</a></strong></p>\n"
 doAssert html("[**a**](b)") == "<p><a href=\"b\"><strong>a</strong></a></p>\n"
 
@@ -146,7 +147,7 @@ doAssert html("a  ") == "<p>a</p>\n"
 
 echo "Testing escapes."
 doAssert html("\\*not\\*") == "<p>*not*</p>\n"
-doAssert html("\\**a**") == "<p>**a**</p>\n"
+doAssert html("\\**a**") == "<p>*<em>a</em>*</p>\n"
 doAssert html("\\[a](b)") == "<p>[a](b)</p>\n"
 doAssert html("\\`a`") == "<p>`a`</p>\n"
 doAssert html("\\# not heading") == "<p># not heading</p>\n"
@@ -188,6 +189,7 @@ doAssert tree.children[2].text == "x\n"
 
 echo "Testing limits raise MarkyError."
 proc raisesMarky(text: string): bool =
+  ## Reports whether a sample exceeds a documented parser limit.
   try:
     discard html(text)
     false
@@ -202,6 +204,7 @@ doAssert not raisesMarky("x".repeat(MaxInputSize))
 
 echo "Testing pathological input does not crash."
 proc survives(text: string) =
+  ## Requires malformed input to return or raise a Marky error.
   try:
     discard html(text)
   except MarkyError:
@@ -234,11 +237,12 @@ doAssert html("[a](" & "x".repeat(MaxUrlLength - 1) & ")") ==
 echo "Testing random input does not crash."
 var seed = 0x2545F491'u32
 proc nextRandom(): uint32 =
+  ## Produces repeatable parser fuzz input.
   seed = seed xor (seed shl 13)
   seed = seed xor (seed shr 17)
   seed = seed xor (seed shl 5)
   seed
-const Alphabet = "*[]()!`#-\\\n <>&\"a b"
+const Alphabet = "*_~[]()!`#-=\\\n <>&\"'a b:/"
 for round in 0 ..< 3000:
   let length = int(nextRandom() mod 200)
   var text = newStringOfCap(length)
@@ -248,7 +252,7 @@ for round in 0 ..< 3000:
   doAssert "<script" notin output
   for c in text:
     if c == '<':
-      doAssert "<b" notin output or "&lt;b" in output or "<br" in output
+      doAssert "<b>" notin output
 
 echo "All tests passed."
 
@@ -266,6 +270,10 @@ echo "All edge case tests passed."
 
 echo "Testing markdownToHtml is GC-safe for threaded servers."
 proc renderInHandler(text: string): string {.gcsafe.} =
+  ## Exercises rendering in a threaded server callback.
   markdownToHtml(text)
 doAssert renderInHandler("**ok**") == "<p><strong>ok</strong></p>\n"
+testExtensions()
+testQuotes()
+testTables()
 echo "All tests passed."

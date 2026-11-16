@@ -22,14 +22,17 @@ Two things drive the design:
 
 ## Guiding rules
 
-- Blocks are decided line by line from the start of the line. No lazy
-  continuation, no lookahead beyond the current line except inside a
-  fence.
-- Inline parsing is one left to right pass over a small stack of open
-  delimiters. There is no recursion anywhere in the parser.
+- Blocks are decided line by line from the start of the line. A Setext
+  underline converts the preceding paragraph to a heading. Reference
+  definitions are collected before inline parsing so forward references
+  can resolve. There is no lazy list continuation.
+- Inline parsing uses a small stack of open delimiters. Unmatched
+  delimiters remain readable text, including in incomplete streamed input.
 - When input is ambiguous, it is text. Marky never guesses.
-- Limits are explicit and raise `MarkyError`: input over 1 MiB, or more
-  than 32 open delimiters at once. Everything else parses to something.
+- Limits are explicit and raise `MarkyError`: input over 1 MiB, more than
+  32 open delimiters at once, or inline or blockquote nesting deeper than
+  32. Tables may contain at most 65,536 cells across the document after
+  padding short rows. Everything else parses to something.
 
 ## Blocks
 
@@ -44,7 +47,41 @@ soft break, which the HTML renderer emits as a newline.
 `#` to `######` at the start of a line, followed by a space or the end
 of the line. Trailing `#` characters preceded by a space are stripped.
 Heading content is inline content, so a heading may hold an image.
-Setext headings are not supported.
+An underline containing only `=` characters makes the preceding paragraph
+an H1 heading. An underline containing only `-` characters makes it H2.
+A blank line separates the underline from the paragraph and prevents this
+conversion.
+
+### Blockquote
+
+A `>` marker after up to three leading spaces opens a blockquote. One
+optional space or tab after the marker is removed. Repeated markers form nested
+quotes, and a marked blank line separates paragraphs inside the same
+quote. Quotes contain ordinary blocks, including headings, bullet lists,
+thematic breaks, and fenced code. Markers inside code remain literal.
+
+An unmarked text line may continue an open quoted paragraph. A blank line
+or another block boundary ends this lazy continuation. There is no lazy
+continuation of quoted code, headings, list items, or tables. Reference definitions
+inside and outside quotes share the document-wide reference table.
+
+### Thematic break
+
+Three or more matching `-`, `*`, or `_` markers form a horizontal rule.
+Spaces and tabs may separate or follow the markers, and the line may have
+up to three leading spaces. Mixed markers and other text do not form a
+rule. Rules interrupt paragraphs and take precedence over bullet items.
+A contiguous dash underline immediately after a paragraph remains a
+Setext heading. Markers inside fenced code and code spans stay literal.
+
+### Reference definition
+
+`[label]: destination "optional title"` defines a link target without
+adding a visible block. Definitions may precede or follow their links.
+Labels ignore case and collapse whitespace, and the first definition of a
+label wins. Definitions are recognized at block starts, not inside fenced
+code or as interruptions of an existing paragraph. The destination is on
+the same line as the label; the optional title may be on the next line.
 
 ### Bullet list
 
@@ -61,13 +98,36 @@ closes it. Text between is verbatim. The rest of the opening line is the
 info string. An unterminated fence runs to the end of the input.
 Indented code blocks are not supported.
 
+### Table
+
+A single header row followed by a matching delimiter row opens a table.
+Cells use pipes as separators, with optional leading and trailing pipes.
+At least one of these two rows must have a structural pipe so ordinary
+Setext headings stay headings. Delimiter cells contain one or more dashes
+and optional leading or trailing colons for left, right, or center alignment.
+The header and delimiter must have the same number of cells.
+
+Spaces around cell contents are trimmed and inline markup is parsed.
+Escape a literal pipe with a backslash, including inside a code span.
+Body rows have the header's cell count: short rows get empty cells and
+excess cells are ignored. Blank lines or another supported block end the
+table. An ordinary line without pipes is still a row with one filled cell.
+Until the delimiter row is recognizable, the input remains ordinary text.
+
 ## Inlines
 
-### Strong
+### Emphasis and strong
 
-`**strong**`. The opener must be followed by a non-space and the closer
-preceded by one, so `2 ** 3 ** 4` is text. `****` is text. There is no
-single-star emphasis, so `*word*` is text and underscores mean nothing.
+`*emphasis*` and `_emphasis_` produce `Emphasis` nodes. `**strong**` and
+`__strong__` produce `Strong` nodes. Triple delimiters combine both.
+Delimiters can nest, with whitespace and punctuation determining whether
+a run can open or close. Underscores inside words remain literal, so
+`file_name_here` is text. Empty or unclosed runs remain text.
+
+### Strikethrough
+
+`~~deleted~~` produces a `Strikethrough` node. Its contents are inline
+content, so strikethrough can contain emphasis, strong text, or links.
 
 ### Code span
 
@@ -76,15 +136,29 @@ backticks. Content is verbatim. An unclosed run is text.
 
 ### Link
 
-`[text](url)`. Text is inline content. The URL runs to the matching
-`)`, parentheses inside it must balance, and it may not contain
-whitespace or control characters. A URL longer than 2048 bytes is not a
-link. A link cannot contain another link; the inner one wins and the
-outer brackets become text.
+`[text](url "optional title")`. Text is inline content. Parentheses in a
+bare URL must balance. Angle brackets may surround the URL. A title may
+use double quotes, single quotes, or parentheses, and must be separated
+from the URL by whitespace. URLs and titles recognize backslash escapes.
+A URL longer than 2048 bytes is not a link. A link cannot contain another
+link; the inner one wins and the outer brackets become text.
+
+`[text][label]`, `[label][]`, and `[label]` resolve reference definitions.
+Unresolved references remain text. Reference targets use the same URL
+allow-list as inline links.
+
+### Autolink
+
+Angle-bracket URLs such as `<https://example.com>`, angle-bracket email
+addresses, and bare HTTP(S) or `www.` URLs produce links. The renderer
+applies the usual scheme allow-list. Bare URL scanning excludes trailing
+sentence punctuation and unmatched closing parentheses. Code spans and
+blocks remain verbatim.
 
 ### Image
 
-`![alt](url)`. Alt is flattened to plain text.
+`![alt](url "optional title")`. Alt is flattened to plain text. Images
+also accept reference targets, as in `![alt][label]`.
 
 ### Embed
 
@@ -100,8 +174,9 @@ newline.
 
 ### Escape
 
-A backslash before any of `` \ ` * _ [ ] ( ) ! # - < > `` makes that
-character literal. Any other backslash is a literal backslash.
+A backslash before any ASCII punctuation makes that character literal.
+This includes escaped periods in `1\.`, underscores, and tildes. Any other
+backslash is a literal backslash. Code spans and blocks remain verbatim.
 
 ## Not supported
 
@@ -109,12 +184,10 @@ Rendered as text. Each one was either unused in the sample corpus, a
 common accidental-markdown footgun, or meaningless in Silky.
 
 - Raw HTML and HTML entities.
-- `*emphasis*`, `_emphasis_`, `__strong__`, `~~strike~~`.
-- Setext headings, indented code, thematic breaks.
-- Numbered lists, nested lists, task lists, loose lists, lazy
+- Indented code.
+- Numbered lists, nested lists, task lists, loose lists, lazy list
   continuation.
-- Blockquotes, tables, footnotes, reference links, link titles,
-  autolinks.
+- Footnotes.
 
 ## Node tree
 
@@ -123,17 +196,24 @@ One `Node` object with a `kind` and a `children` list.
 | Kind | Fields | Children |
 |---|---|---|
 | Document | | blocks |
+| Blockquote | | blocks |
 | Paragraph | | inlines |
 | Heading | level | inlines |
+| ThematicBreak | | |
 | BulletList | | ListItem |
 | ListItem | | inlines |
 | CodeBlock | info, text | |
+| Table | | TableRow |
+| TableRow | | TableCell |
+| TableCell | alignment, header | inlines |
 | Text | text | |
 | Strong | | inlines |
+| Emphasis | | inlines |
+| Strikethrough | | inlines |
 | Code | text | |
-| Link | url | inlines |
-| Image | url, alt | |
-| Embed | url | |
+| Link | url, title | inlines |
+| Image | url, alt, title | |
+| Embed | url, title | |
 | SoftBreak | | |
 | HardBreak | | |
 
@@ -141,7 +221,11 @@ One `Node` object with a `kind` and a `children` list.
 
 `toHtml(node)` escapes all text and URLs. A `Link` or `Image` whose URL
 scheme is not `http`, `https`, `mailto` or relative renders as its text
-or alt only. The only attributes emitted are `href`, `src`, `alt`, and
-`class` on code blocks and embeds, so the output needs no sanitizer.
+or alt only. Emphasis renders as `em`, strong text as `strong`, and
+strikethrough as `del`. Blockquotes wrap their child blocks in `blockquote`.
+Tables use `table`, `thead`, `tbody`, `tr`, `th`, and `td`, with optional
+`align` attributes on cells. A table without body rows has no `tbody`.
+Optional link and image titles are escaped before
+being emitted as `title` attributes. No raw HTML is accepted.
 `markdownToHtml(text)` does both steps and is GC-safe for use inside
 threaded server handlers.

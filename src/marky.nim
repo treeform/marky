@@ -1,19 +1,21 @@
 ## Marky: a small markdown subset parsed into a node tree, then rendered.
 ##
-## Supported: `#` headings, `*` and `-` bullet lists, fenced code,
-## paragraphs, `**strong**`, backtick code spans, `[links](url)`,
-## `![images](url)`, YouTube embeds via the image syntax, hard breaks and
-## backslash escapes. Everything else is plain text. There is no raw HTML.
+## Supports headings, blockquotes, tables, thematic breaks, lists, code,
+## emphasis, links, images, reference definitions, autolinks and escapes.
+## Unfinished constructs stay readable as text. There is no raw HTML.
 
-import std/strutils
+import std/[strutils, tables]
+from std/unicode import Rune, runeAt, toLower, isWhiteSpace
 
 const
   MaxInputSize* = 1 shl 20
     ## Largest input in bytes. Longer input raises MarkyError.
   MaxNesting* = 32
-    ## Deepest inline nesting of strong, links and images.
+    ## Deepest blockquote or inline nesting accepted by the parser.
   MaxUrlLength* = 2048
     ## Longest URL a link or image may hold. Longer is plain text.
+  MaxTableCells* = 65_536
+    ## Most table cells in a document after padding. More raises MarkyError.
 
 type
   MarkyError* = object of CatchableError
@@ -23,17 +25,27 @@ type
     Document
     Paragraph
     Heading
+    Blockquote
+    ThematicBreak
     BulletList
     ListItem
     CodeBlock
     Text
     Strong
+    Emphasis
+    Strikethrough
     Code
     Link
     Image
     Embed
     SoftBreak
     HardBreak
+    Table
+    TableRow
+    TableCell
+
+  TableAlignment* = enum
+    DefaultAlignment, LeftAlignment, CenterAlignment, RightAlignment
 
   Node* = ref object
     kind*: NodeKind
@@ -42,18 +54,31 @@ type
     info*: string    ## CodeBlock: the language after the opening fence.
     url*: string     ## Link, Image, Embed.
     alt*: string     ## Image.
+    title*: string   ## Optional Link, Image or Embed title.
+    alignment*: TableAlignment ## TableCell: the column alignment.
+    header*: bool    ## TableCell: whether it belongs to the header row.
+    depth: int       ## Bounded inline wrapper depth.
     children*: seq[Node]
 
 proc newNode(kind: NodeKind): Node =
+  ## Creates a node with empty fields.
   Node(kind: kind)
-
-## Inline parsing
 
 type
   Opener = object
-    kind: NodeKind   ## Strong, Link or Image.
+    kind: NodeKind   ## Emphasis, Link or Image.
     index: int       ## Position of the literal opener text in children.
     active: bool     ## Links inside a closed link become literal text.
+    marker: char
+    count: int
+    canClose: bool
+    sourcePos: int
+
+  LinkTarget = object
+    url: string
+    title: string
+
+  References = tables.Table[string, LinkTarget]
 
   InlineParser = object
     text: string
@@ -62,11 +87,21 @@ type
     children: seq[Node]
     openers: seq[Opener]
 
+  QuoteTail = object
+    paragraph: bool
+    reference: bool
+    fence: int
+    fenceDepth: int
+    table: bool
+    tableHeader: string
+    tableDepth: int
+
 const
-  Escapable = {'\\', '`', '*', '_', '[', ']', '(', ')', '!', '#', '-', '<', '>'}
+  Escapable = {'!' .. '/', ':' .. '@', '[' .. '`', '{' .. '~'}
   Whitespace = {' ', '\t', '\n'}
 
 proc flush(p: var InlineParser) =
+  ## Commits pending literal text before a structural node.
   if p.pending.len > 0:
     var node = newNode(Text)
     node.text = p.pending
@@ -80,7 +115,9 @@ proc push(p: var InlineParser, kind: NodeKind, literal: string) =
     raise newException(MarkyError, "Inline nesting deeper than " & $MaxNesting)
   var node = newNode(Text)
   node.text = literal
-  p.openers.add(Opener(kind: kind, index: p.children.len, active: true))
+  p.openers.add(Opener(
+    kind: kind, index: p.children.len, active: true, sourcePos: p.pos
+  ))
   p.children.add(node)
 
 proc close(p: var InlineParser, openerIndex: int, wrapper: Node) =
@@ -88,6 +125,10 @@ proc close(p: var InlineParser, openerIndex: int, wrapper: Node) =
   p.flush()
   let opener = p.openers[openerIndex]
   wrapper.children = p.children[opener.index + 1 .. ^1]
+  for child in wrapper.children:
+    wrapper.depth = max(wrapper.depth, child.depth + 1)
+  if wrapper.depth > MaxNesting:
+    raise newException(MarkyError, "Inline nesting deeper than " & $MaxNesting)
   p.children.setLen(opener.index)
   p.children.add(wrapper)
   p.openers.setLen(openerIndex)
@@ -138,30 +179,132 @@ proc youtubeId(url: string): string =
       return ""
   ""
 
-proc scanUrl(text: string, start: int): int =
-  ## Given text[start] == '(', returns the index of the matching ')' or -1.
-  ## Parentheses inside the URL must balance and whitespace ends the scan.
-  var depth = 0
-  var i = start
+proc unescape(text: string): string =
+  ## Removes backslashes only before ASCII punctuation.
+  var i = 0
   while i < text.len:
-    let c = text[i]
-    if i - start > MaxUrlLength:
-      return -1
-    if c in Whitespace or c < ' ':
-      return -1
-    elif c == '(':
+    if text[i] == '\\' and i + 1 < text.len and
+      text[i + 1] in Escapable:
+        inc i
+    result.add(text[i])
+    inc i
+
+proc referenceKey(text: string): string =
+  ## Normalizes reference labels by case and collapsed whitespace.
+  for word in unescape(text).splitWhitespace():
+    if result.len > 0:
+      result.add(' ')
+    result.add(toLower(word))
+
+proc skipWhitespace(text: string, pos: var int) =
+  ## Skips Markdown whitespace while scanning a link target.
+  while pos < text.len and text[pos] in Whitespace:
+    inc pos
+
+proc scanDestination(text: string, pos: var int, url: var string): bool =
+  ## Reads a bounded angle-bracketed or balanced link destination.
+  let start = pos
+  if pos < text.len and text[pos] == '<':
+    inc pos
+    let first = pos
+    while pos < text.len:
+      if pos - first > MaxUrlLength or text[pos] in {'<', '\n', '\r'}:
+        return false
+      if text[pos] == '>':
+        url = unescape(text[first ..< pos])
+        inc pos
+        return true
+      if text[pos] == '\\' and pos + 1 < text.len and
+        text[pos + 1] in Escapable:
+          inc pos
+      inc pos
+    return false
+  var depth = 0
+  while pos < text.len:
+    let c = text[pos]
+    if pos - start > MaxUrlLength:
+      return false
+    if c in Whitespace:
+      break
+    if c < ' ' or c == '\127':
+      return false
+    if c == '\\' and pos + 1 < text.len and text[pos + 1] in Escapable:
+      pos += 2
+      continue
+    if c == '(':
       inc depth
     elif c == ')':
-      dec depth
       if depth == 0:
-        return i
-    inc i
+        break
+      dec depth
+    inc pos
+  if depth != 0 or pos - start > MaxUrlLength:
+    return false
+  url = unescape(text[start ..< pos])
+  true
+
+proc scanTitle(text: string, pos: var int, title: var string): bool =
+  ## Reads a quoted title, preserving incomplete titles as literal input.
+  if pos >= text.len or text[pos] notin {'"', '\'', '('}:
+    return false
+  let closing = if text[pos] == '(': ')' else: text[pos]
+  inc pos
+  let first = pos
+  while pos < text.len:
+    if text[pos] == '\\' and pos + 1 < text.len and
+      text[pos + 1] in Escapable:
+        pos += 2
+        continue
+    if text[pos] == closing:
+      title = unescape(text[first ..< pos])
+      inc pos
+      return true
+    if closing == ')' and text[pos] == '(':
+      return false
+    inc pos
+  false
+
+proc scanTarget(text: string, start: int, target: var LinkTarget): int =
+  ## Returns the position after a complete inline link target, or -1.
+  var pos = start + 1
+  skipWhitespace(text, pos)
+  if not scanDestination(text, pos, target.url):
+    return -1
+  let beforeSpace = pos
+  skipWhitespace(text, pos)
+  if pos < text.len and text[pos] != ')':
+    if pos == beforeSpace or not scanTitle(text, pos, target.title):
+      return -1
+    skipWhitespace(text, pos)
+  if pos < text.len and text[pos] == ')':
+    return pos + 1
   -1
 
-proc closeLink(p: var InlineParser, openerIndex: int, url: string) =
+proc scanLabel(text: string, start: int): int =
+  ## Finds an unescaped closing bracket within a bounded reference label.
+  var pos = start + 1
+  while pos < text.len and pos - start <= 1000:
+    if text[pos] == '\\' and pos + 1 < text.len and
+      text[pos + 1] in Escapable:
+        pos += 2
+        continue
+    if text[pos] == ']':
+      return pos
+    if text[pos] == '[':
+      return -1
+    inc pos
+  -1
+
+proc closeLink(
+  p: var InlineParser,
+  openerIndex: int,
+  target: LinkTarget
+) =
+  ## Closes a link or image and prevents nested active hyperlinks.
   let kind = p.openers[openerIndex].kind
   var node = newNode(kind)
-  node.url = url
+  node.url = target.url
+  node.title = target.title
   p.close(openerIndex, node)
   while node.children.len > 0 and node.children[^1].kind == SoftBreak:
     node.children.setLen(node.children.len - 1)
@@ -170,7 +313,7 @@ proc closeLink(p: var InlineParser, openerIndex: int, url: string) =
   if kind == Image:
     node.alt = plainText(node.children)
     node.children = @[]
-    let id = youtubeId(url)
+    let id = youtubeId(target.url)
     if id.len > 0:
       node.kind = Embed
       node.url = "https://www.youtube.com/embed/" & id
@@ -213,12 +356,214 @@ proc mergeText(nodes: seq[Node]): seq[Node] =
         node.children = mergeText(node.children)
       result.add(node)
 
-proc parseInlines*(text: string): seq[Node] =
-  ## Parses inline markdown into a flat list of inline nodes.
+proc adjacentRune(text: string, pos: int, before: bool): Rune =
+  ## Reads a neighboring rune without splitting UTF-8 delimiter boundaries.
+  var index = pos
+  if before:
+    dec index
+    while index > 0 and (text[index].ord and 0xC0) == 0x80:
+      dec index
+  if index < 0 or index >= text.len:
+    return Rune(32)
+  runeAt(text, index)
+
+proc punctuation(rune: Rune): bool =
+  ## Recognizes ASCII and common Unicode punctuation around delimiters.
+  let value = rune.int
+  (value < 128 and value.char in Escapable) or
+    value in 0x2000 .. 0x206F or value in 0x2E00 .. 0x2E7F or
+    value in 0x3000 .. 0x303F or value in 0xFF01 .. 0xFF0F or
+    value in 0xFF1A .. 0xFF20 or value in 0xFF3B .. 0xFF40 or
+    value in 0xFF5B .. 0xFF65
+
+proc delimiters(p: var InlineParser) =
+  ## Matches flanking delimiter runs without consuming unmatched markers.
+  let
+    marker = p.text[p.pos]
+    start = p.pos
+  while p.pos < p.text.len and p.text[p.pos] == marker:
+    inc p.pos
+  let
+    count = p.pos - start
+    before = adjacentRune(p.text, start, true)
+    after = adjacentRune(p.text, p.pos, false)
+    left = not after.isWhiteSpace and
+      (not after.punctuation or before.isWhiteSpace or before.punctuation)
+    right = not before.isWhiteSpace and
+      (not before.punctuation or after.isWhiteSpace or after.punctuation)
+    canOpen = left and (marker != '_' or not right or before.punctuation)
+    canClose = right and (marker != '_' or not left or after.punctuation)
+  var remaining = count
+  if marker == '~' and count != 2:
+    p.pending.add(repeat(marker, count))
+    return
+  if canClose:
+    while remaining > 0:
+      var found = -1
+      for i in countdown(p.openers.high, 0):
+        let opener = p.openers[i]
+        if opener.kind in {Link, Image}:
+          break
+        if opener.marker != marker:
+          continue
+        if marker != '~' and (opener.canClose or canOpen) and
+          (opener.count + remaining) mod 3 == 0 and
+          (opener.count mod 3 != 0 or remaining mod 3 != 0):
+            continue
+        found = i
+        break
+      if found < 0:
+        break
+      p.flush()
+      let
+        opener = p.openers[found]
+        used = if opener.count >= 2 and remaining >= 2: 2 else: 1
+        kind =
+          if marker == '~': Strikethrough
+          elif used == 2: Strong
+          else: Emphasis
+        node = newNode(kind)
+      node.children = p.children[opener.index + 1 .. ^1]
+      for child in node.children:
+        node.depth = max(node.depth, child.depth + 1)
+      if node.depth > MaxNesting:
+        raise newException(
+          MarkyError,
+          "Inline nesting deeper than " & $MaxNesting
+        )
+      let leftover = opener.count - used
+      if leftover > 0:
+        p.children.setLen(opener.index + 1)
+        p.children[opener.index].text = repeat(marker, leftover)
+        p.openers.setLen(found + 1)
+        p.openers[found].count = leftover
+      else:
+        p.children.setLen(opener.index)
+        p.openers.setLen(found)
+      p.children.add(node)
+      remaining -= used
+  if remaining > 0:
+    if canOpen:
+      p.push(Emphasis, repeat(marker, remaining))
+      p.openers[^1].marker = marker
+      p.openers[^1].count = remaining
+      p.openers[^1].canClose = canClose
+    else:
+      p.pending.add(repeat(marker, remaining))
+
+proc addAutolink(p: var InlineParser, label, url: string) =
+  ## Appends a generated hyperlink while retaining ordinary text children.
+  p.flush()
+  p.children.add(Node(
+    kind: Link, url: url, children: @[Node(kind: Text, text: label)], depth: 1
+  ))
+
+proc angleAutolink(p: var InlineParser): bool =
+  ## Recognizes bracketed URI and email autolinks without accepting HTML.
+  if p.findOpener({Link, Image}) >= 0:
+    return false
+  let start = p.pos + 1
+  var finish = start
+  while finish < p.text.len and finish - start <= MaxUrlLength:
+    let c = p.text[finish]
+    if c in Whitespace or c < ' ' or c == '<':
+      return false
+    if c == '>':
+      break
+    inc finish
+  if finish >= p.text.len or finish - start > MaxUrlLength or
+    p.text[finish] != '>':
+      return false
+  let
+    label = p.text[start ..< finish]
+    colon = label.find(':')
+  var valid = colon in 2 .. 32 and label[0] in Letters
+  if valid:
+    for i in 1 ..< colon:
+      if label[i] notin Letters + Digits + {'+', '-', '.'}:
+        valid = false
+        break
+  var url = label
+  if not valid:
+    let at = label.find('@')
+    valid = at > 0 and at + 1 < label.len and label.find('@', at + 1) < 0
+    if valid:
+      for c in label:
+        if c notin Letters + Digits + {'!', '#', '$', '%', '&', '\'', '*',
+          '+', '-', '/', '=', '?', '^', '_', '`', '{', '|', '}', '~', '.', '@'}:
+            valid = false
+            break
+      url = "mailto:" & label
+  if not valid or url.len > MaxUrlLength:
+    return false
+  p.addAutolink(label, url)
+  p.pos = finish + 1
+  true
+
+proc bareAutolink(p: var InlineParser): bool =
+  ## Recognizes bare web URLs and leaves sentence punctuation outside them.
+  if p.findOpener({Link, Image}) >= 0:
+    return false
+  if p.pos > 0 and
+    p.text[p.pos - 1] notin Whitespace + {'(', '[', '*', '_', '~'}:
+      return false
+  if p.pos > 1 and p.text[p.pos - 2 ..< p.pos] == "](":
+    return false
+  var prefix = 0
+  for candidate in ["https://", "http://", "www."]:
+    if p.text.continuesWith(candidate, p.pos):
+      prefix = candidate.len
+      break
+  if prefix == 0:
+    return false
+  var finish = p.pos + prefix
+  while finish < p.text.len and p.text[finish] notin Whitespace + {'<', '>'}:
+    if p.text[finish] < ' ' or finish - p.pos > MaxUrlLength:
+      return false
+    inc finish
+  var
+    opens = 0
+    closes = 0
+  for i in p.pos ..< finish:
+    if p.text[i] == '(':
+      inc opens
+    elif p.text[i] == ')':
+      inc closes
+  while finish > p.pos + prefix:
+    let c = p.text[finish - 1]
+    if c in {'?', '!', '.', ',', ':', '*', '_', '~', '"', '\'', ']'}:
+      dec finish
+    elif c == ')' and closes > opens:
+      dec finish
+      dec closes
+    else:
+      break
+  if finish <= p.pos + prefix or finish - p.pos > MaxUrlLength:
+    return false
+  let
+    label = p.text[p.pos ..< finish]
+    url = if prefix == 4: "http://" & label else: label
+  if '.' notin label[prefix .. ^1] and prefix == 4:
+    return false
+  if url.len > MaxUrlLength:
+    return false
+  p.addAutolink(label, url)
+  p.pos = finish
+  true
+
+proc parseInlines(text: string, references: References): seq[Node] =
+  ## Parses inline Markdown with document-wide reference destinations.
+  if text.len > MaxInputSize:
+    raise newException(
+      MarkyError,
+      "Input larger than " & $MaxInputSize & " bytes"
+    )
   var p = InlineParser(text: text)
   while p.pos < p.text.len:
     let c = p.text[p.pos]
     let next = if p.pos + 1 < p.text.len: p.text[p.pos + 1] else: '\0'
+    if c in {'h', 'w'} and p.bareAutolink():
+      continue
     case c
     of '\\':
       if next in Escapable:
@@ -242,26 +587,8 @@ proc parseInlines*(text: string): seq[Node] =
       p.flush()
       p.children.add(newNode(if hard: HardBreak else: SoftBreak))
       inc p.pos
-    of '*':
-      if next == '*':
-        let after = if p.pos + 2 < p.text.len: p.text[p.pos + 2] else: '\n'
-        let before = if p.pos > 0: p.text[p.pos - 1] else: '\n'
-        let opener = p.findOpener({Strong})
-        let empty = opener >= 0 and p.pending.len == 0 and
-          p.children.len == p.openers[opener].index + 1
-        if opener >= 0 and before notin Whitespace and not empty:
-          p.close(opener, newNode(Strong))
-        elif empty:
-          p.openers.setLen(opener)
-          p.pending.add("**")
-        elif after notin Whitespace:
-          p.push(Strong, "**")
-        else:
-          p.pending.add("**")
-        p.pos += 2
-      else:
-        p.pending.add(c)
-        inc p.pos
+    of '*', '_', '~':
+      p.delimiters()
     of '!':
       if next == '[':
         p.push(Image, "![")
@@ -274,23 +601,42 @@ proc parseInlines*(text: string): seq[Node] =
       inc p.pos
     of ']':
       let opener = p.findOpener({Link, Image})
-      if opener < 0:
-        p.pending.add(c)
-        inc p.pos
-      elif next == '(':
-        let closing = scanUrl(p.text, p.pos + 1)
-        if closing < 0:
-          p.flush()
-          p.openers.setLen(opener)
-          p.pending.add(c)
-          inc p.pos
-        else:
-          let url = p.text[p.pos + 2 ..< closing]
-          p.closeLink(opener, url)
-          p.pos = closing + 1
+      var
+        target: LinkTarget
+        finish = -1
+      if opener >= 0:
+        if next == '(':
+          finish = scanTarget(p.text, p.pos + 1, target)
+        if finish < 0:
+          let
+            opening = p.openers[opener]
+            labelStart = opening.sourcePos +
+              (if opening.kind == Image: 2 else: 1)
+          var label = p.text[labelStart ..< p.pos]
+          var after = p.pos + 1
+          if next == '[':
+            let closing = scanLabel(p.text, after)
+            if closing >= 0:
+              if closing > after + 1:
+                label = p.text[after + 1 ..< closing]
+              after = closing + 1
+            else:
+              label = ""
+          let key = referenceKey(label)
+          if key.len > 0 and key in references:
+            target = references.getOrDefault(key)
+            finish = after
+      if finish >= 0:
+        p.closeLink(opener, target)
+        p.pos = finish
       else:
         p.flush()
-        p.openers.setLen(opener)
+        if opener >= 0:
+          p.openers.setLen(opener)
+        p.pending.add(c)
+        inc p.pos
+    of '<':
+      if not p.angleAutolink():
         p.pending.add(c)
         inc p.pos
     else:
@@ -299,7 +645,9 @@ proc parseInlines*(text: string): seq[Node] =
   p.flush()
   mergeText(p.children)
 
-## Block parsing
+proc parseInlines*(text: string): seq[Node] {.raises: [MarkyError].} =
+  ## Parses standalone inlines, leaving unresolved references literal.
+  parseInlines(text, default(References))
 
 proc headingLevel(line: string): int =
   ## Returns 1 to 6 for a heading line, else 0.
@@ -322,6 +670,22 @@ proc bulletStart(line: string): int =
       return i + 2
   -1
 
+proc isThematicBreak(line: string): bool =
+  ## Recognizes three matching rule markers with optional spaces or tabs.
+  var first = 0
+  while first < line.len and line[first] == ' ':
+    inc first
+  if first > 3 or first >= line.len or line[first] notin {'-', '*', '_'}:
+    return false
+  let marker = line[first]
+  var count = 0
+  for i in first ..< line.len:
+    if line[i] == marker:
+      inc count
+    elif line[i] notin {' ', '\t'}:
+      return false
+  count >= 3
+
 proc fenceLength(line: string): int =
   ## Number of backticks if the line is a fence, else 0.
   let s = line.strip()
@@ -333,21 +697,255 @@ proc fenceLength(line: string): int =
   0
 
 proc isFenceClose(line: string, n: int): bool =
+  ## Tests whether a line closes the current backtick fence.
   let s = line.strip()
   s.len >= n and s.allCharsInSet({'`'})
 
-proc parseMarkdown*(text: string): Node =
-  ## Parses markdown into a Document node.
-  if text.len > MaxInputSize:
-    raise newException(MarkyError, "Input larger than " & $MaxInputSize & " bytes")
-  result = newNode(Document)
-  let lines = text.replace("\r\n", "\n").replace("\r", "\n").split('\n')
+proc setextLevel(line: string): int =
+  ## Recognizes a Setext underline with at most three leading spaces.
+  var first = 0
+  while first < line.len and line[first] == ' ':
+    inc first
+  if first > 3:
+    return 0
+  let content = line[first .. ^1].strip(leading = false)
+  if content.len == 0:
+    return 0
+  if content.allCharsInSet({'='}):
+    return 1
+  if content.allCharsInSet({'-'}):
+    return 2
+
+proc referenceDefinition(
+  lines: seq[string],
+  index: int,
+  references: var References
+): int =
+  ## Consumes a complete definition at a block boundary, keeping the first.
+  let line = lines[index]
+  var first = 0
+  while first < line.len and line[first] == ' ':
+    inc first
+  if first > 3 or first >= line.len or line[first] != '[':
+    return 0
+  let closing = scanLabel(line, first)
+  if closing < 0 or closing + 1 >= line.len or line[closing + 1] != ':':
+    return 0
+  let key = referenceKey(line[first + 1 ..< closing])
+  if key.len == 0:
+    return 0
+  var
+    pos = closing + 2
+    target: LinkTarget
+  skipWhitespace(line, pos)
+  let destinationStart = pos
+  if not scanDestination(line, pos, target.url) or pos == destinationStart:
+    return 0
+  let beforeSpace = pos
+  skipWhitespace(line, pos)
+  result = 1
+  if pos < line.len:
+    if pos == beforeSpace or not scanTitle(line, pos, target.title):
+      return 0
+    skipWhitespace(line, pos)
+    if pos != line.len:
+      return 0
+  elif index + 1 < lines.len:
+    let next = lines[index + 1]
+    var titlePos = 0
+    skipWhitespace(next, titlePos)
+    var title = ""
+    if scanTitle(next, titlePos, title):
+      skipWhitespace(next, titlePos)
+      if titlePos == next.len:
+        target.title = title
+        result = 2
+  if key notin references:
+    references[key] = target
+
+proc quoteStart(line: string): int =
+  ## Returns the content start after one optional-space blockquote marker.
+  var first = 0
+  while first < line.len and line[first] == ' ':
+    inc first
+  if first > 3 or first >= line.len or line[first] != '>':
+    return -1
+  inc first
+  if first < line.len and line[first] in {' ', '\t'}:
+    inc first
+  first
+
+proc splitTableRow(line: string): tuple[cells: seq[string], pipes: bool] =
+  ## Splits structural pipes, unescaping literal pipes before inline parsing.
+  let content = line.strip()
+  var
+    cell = ""
+    pos = 0
+    trailing = false
+  while pos < content.len:
+    trailing = false
+    if content[pos] == '\\' and pos + 1 < content.len:
+      if content[pos + 1] != '|':
+        cell.add('\\')
+      cell.add(content[pos + 1])
+      pos += 2
+    elif content[pos] == '|':
+      result.cells.add(cell.strip())
+      cell = ""
+      result.pipes = true
+      trailing = true
+      inc pos
+    else:
+      cell.add(content[pos])
+      inc pos
+  result.cells.add(cell.strip())
+  if content.len > 0 and content[0] == '|':
+    result.cells.delete(0)
+  if trailing and result.cells.len > 0:
+    result.cells.setLen(result.cells.len - 1)
+
+proc tableColumns(header, delimiter: string): seq[TableAlignment] =
+  ## Recognizes matching header and delimiter cells with column alignments.
+  let
+    head = splitTableRow(header)
+    rule = splitTableRow(delimiter)
+  if not (head.pipes or rule.pipes) or head.cells.len == 0 or
+    head.cells.len != rule.cells.len:
+      return
+  for cell in rule.cells:
+    var
+      first = 0
+      finish = cell.len
+    let
+      left = cell.startsWith(":")
+      right = cell.endsWith(":")
+    if left:
+      inc first
+    if right:
+      dec finish
+    if finish <= first:
+      return @[]
+    for i in first ..< finish:
+      if cell[i] != '-':
+        return @[]
+    let alignment =
+      if left and right:
+        CenterAlignment
+      elif left:
+        LeftAlignment
+      elif right:
+        RightAlignment
+      else:
+        DefaultAlignment
+    result.add(alignment)
+
+proc tableContinuation(line: string): bool =
+  ## Ends table rows at blank lines or another supported block structure.
+  line.strip().len > 0 and headingLevel(line) == 0 and
+    bulletStart(line) < 0 and fenceLength(line) == 0 and
+    not isThematicBreak(line) and quoteStart(line) < 0
+
+proc tableRow(
+  line: string,
+  alignments: seq[TableAlignment],
+  header = false
+): Node =
+  ## Creates a row with one cell per header, padding or ignoring extras.
+  result = newNode(TableRow)
+  let cells = splitTableRow(line).cells
+  for i, alignment in alignments:
+    let cell = newNode(TableCell)
+    cell.alignment = alignment
+    cell.header = header
+    if i < cells.len:
+      cell.text = cells[i]
+    result.children.add(cell)
+
+proc paragraphContinuation(line: string): bool =
+  ## Allows lazy quote text only when it does not start another block.
+  line.strip().len > 0 and headingLevel(line) == 0 and
+    bulletStart(line) < 0 and fenceLength(line) == 0 and
+    not isThematicBreak(line) and setextLevel(line) == 0 and
+    quoteStart(line) < 0
+
+proc updateQuoteTail(tail: var QuoteTail, content: string, depth: int) =
+  ## Tracks the quoted leaf so only paragraph text can omit its marker.
+  var
+    line = content
+    nested = 0
+  while true:
+    if tail.fence > 0 and nested == tail.fenceDepth:
+      if isFenceClose(line, tail.fence):
+        tail.fence = 0
+      tail.paragraph = false
+      return
+    let start = quoteStart(line)
+    if start < 0:
+      break
+    inc nested
+    if depth + nested > MaxNesting:
+      raise newException(
+        MarkyError,
+        "Blockquote nesting deeper than " & $MaxNesting
+      )
+    line = line[start .. ^1]
+  tail.fence = 0
+  if tail.table and nested == tail.tableDepth and tableContinuation(line):
+    tail.paragraph = false
+    return
+  tail.table = false
+  if tail.paragraph and nested == tail.tableDepth and
+    tableColumns(tail.tableHeader, line).len > 0:
+      tail.table = true
+      tail.paragraph = false
+      tail.tableHeader = ""
+      return
+  tail.tableHeader = ""
+  if tail.reference:
+    var
+      pos = 0
+      title = ""
+    skipWhitespace(line, pos)
+    if scanTitle(line, pos, title):
+      skipWhitespace(line, pos)
+      if pos == line.len:
+        tail.reference = false
+        tail.paragraph = false
+        return
+  tail.reference = false
+  let fence = fenceLength(line)
+  if fence > 0:
+    tail.fence = fence
+    tail.fenceDepth = nested
+    tail.paragraph = false
+  elif line.strip().len == 0 or headingLevel(line) > 0 or
+    bulletStart(line) >= 0 or isThematicBreak(line) or
+    (tail.paragraph and setextLevel(line) > 0):
+      tail.paragraph = false
+  else:
+    if not tail.paragraph:
+      var references: References
+      if referenceDefinition(@[line], 0, references) > 0:
+        tail.reference = true
+        return
+    tail.paragraph = true
+    tail.tableHeader = line
+    tail.tableDepth = nested
+
+proc parseBlocks(
+  lines: seq[string],
+  references: var References,
+  depth: int,
+  tableCells: var int
+): seq[Node] =
+  ## Parses bounded block containers while collecting shared references.
   var i = 0
   while i < lines.len:
-    let line = lines[i]
-    let fence = fenceLength(line)
+    let
+      line = lines[i]
+      fence = fenceLength(line)
     if fence > 0:
-      var node = newNode(CodeBlock)
+      let node = newNode(CodeBlock)
       node.info = line.strip()[fence .. ^1].strip()
       inc i
       var body: seq[string]
@@ -357,50 +955,150 @@ proc parseMarkdown*(text: string): Node =
       inc i
       if body.len > 0:
         node.text = body.join("\n") & "\n"
-      result.children.add(node)
+      result.add(node)
       continue
     if line.strip().len == 0:
       inc i
       continue
+    if quoteStart(line) >= 0:
+      if depth >= MaxNesting:
+        raise newException(
+          MarkyError,
+          "Blockquote nesting deeper than " & $MaxNesting
+        )
+      var
+        quoted: seq[string]
+        tail: QuoteTail
+      while i < lines.len:
+        let current = lines[i]
+        let start = quoteStart(current)
+        if start >= 0:
+          let content = current[start .. ^1]
+          quoted.add(content)
+          tail.updateQuoteTail(content, depth + 1)
+        elif tail.paragraph and paragraphContinuation(current):
+          quoted.add(current)
+          if tableColumns(tail.tableHeader, current).len > 0:
+            tail.table = true
+            tail.paragraph = false
+            tail.tableHeader = ""
+          else:
+            tail.tableHeader = current
+        else:
+          break
+        inc i
+      let node = newNode(Blockquote)
+      node.children = parseBlocks(quoted, references, depth + 1, tableCells)
+      result.add(node)
+      continue
+    if isThematicBreak(line):
+      result.add(newNode(ThematicBreak))
+      inc i
+      continue
+    let consumed = referenceDefinition(lines, i, references)
+    if consumed > 0:
+      i += consumed
+      continue
     let level = headingLevel(line)
     if level > 0:
-      var node = newNode(Heading)
+      let node = newNode(Heading)
       node.level = level
-      var content = line[level .. ^1].strip()
-      var trailing = content.len
+      var
+        content = line[level .. ^1].strip()
+        trailing = content.len
       while trailing > 0 and content[trailing - 1] == '#':
         dec trailing
-      if trailing < content.len and (trailing == 0 or content[trailing - 1] == ' '):
-        content = content[0 ..< trailing].strip()
-      node.children = parseInlines(content)
-      result.children.add(node)
+      if trailing < content.len and
+        (trailing == 0 or content[trailing - 1] == ' '):
+          content = content[0 ..< trailing].strip()
+      node.text = content
+      result.add(node)
       inc i
       continue
     if bulletStart(line) >= 0:
-      var list = newNode(BulletList)
+      let list = newNode(BulletList)
       while i < lines.len:
         let start = bulletStart(lines[i])
-        if start < 0:
+        if start < 0 or isThematicBreak(lines[i]):
           break
-        var item = newNode(ListItem)
-        item.children = parseInlines(lines[i][start .. ^1].strip())
+        let item = newNode(ListItem)
+        item.text = lines[i][start .. ^1].strip()
         list.children.add(item)
         inc i
-      result.children.add(list)
+      result.add(list)
+      continue
+    let alignments =
+      if i + 1 < lines.len:
+        tableColumns(line, lines[i + 1])
+      else:
+        @[]
+    if alignments.len > 0:
+      if alignments.len > MaxTableCells - tableCells:
+        raise newException(
+          MarkyError,
+          "Document has more than " & $MaxTableCells & " table cells"
+        )
+      let node = newNode(Table)
+      node.children.add(tableRow(line, alignments, true))
+      tableCells += alignments.len
+      i += 2
+      while i < lines.len and tableContinuation(lines[i]):
+        if alignments.len > MaxTableCells - tableCells:
+          raise newException(
+            MarkyError,
+            "Document has more than " & $MaxTableCells & " table cells"
+          )
+        node.children.add(tableRow(lines[i], alignments))
+        tableCells += alignments.len
+        inc i
+      result.add(node)
       continue
     var paragraph: seq[string]
+    let node = newNode(Paragraph)
     while i < lines.len:
-      let l = lines[i]
-      if l.strip().len == 0 or headingLevel(l) > 0 or
-          bulletStart(l) >= 0 or fenceLength(l) > 0:
+      let
+        current = lines[i]
+        underline = setextLevel(current)
+      if paragraph.len > 0 and underline > 0:
+        node.kind = Heading
+        node.level = underline
+        inc i
         break
-      paragraph.add(l.strip(trailing = false))
+      if current.strip().len == 0 or headingLevel(current) > 0 or
+        bulletStart(current) >= 0 or fenceLength(current) > 0 or
+        isThematicBreak(current) or quoteStart(current) >= 0:
+          break
+      if paragraph.len > 0 and i + 1 < lines.len and
+        tableColumns(current, lines[i + 1]).len > 0:
+          break
+      paragraph.add(current.strip(trailing = false))
       inc i
-    var node = newNode(Paragraph)
-    node.children = parseInlines(paragraph.join("\n").strip(leading = false))
-    result.children.add(node)
+    node.text = paragraph.join("\n").strip(leading = false)
+    result.add(node)
 
-## HTML rendering
+proc resolveInlines(nodes: seq[Node], references: References) =
+  ## Resolves inline syntax after every blockquote's definitions are known.
+  for node in nodes:
+    if node.kind in {Paragraph, Heading, ListItem, TableCell}:
+      node.children = parseInlines(node.text, references)
+      node.text = ""
+    elif node.kind in {Blockquote, BulletList, Table, TableRow}:
+      resolveInlines(node.children, references)
+
+proc parseMarkdown*(text: string): Node {.raises: [MarkyError].} =
+  ## Parses blocks before inlines so later definitions can resolve links.
+  if text.len > MaxInputSize:
+    raise newException(
+      MarkyError,
+      "Input larger than " & $MaxInputSize & " bytes"
+    )
+  let lines = text.replace("\r\n", "\n").replace("\r", "\n").split('\n')
+  var
+    references: References
+    tableCells = 0
+  result = newNode(Document)
+  result.children = parseBlocks(lines, references, 0, tableCells)
+  resolveInlines(result.children, references)
 
 proc escapeHtml*(text: string): string =
   ## Escapes text for use in HTML content or a double quoted attribute.
@@ -430,13 +1128,14 @@ proc isSafeUrl*(url: string): bool =
       return true
   true
 
-proc toHtml*(node: Node): string {.gcsafe.}
+proc toHtml*(node: Node): string {.gcsafe, raises: [].}
 
-proc childrenHtml(node: Node): string {.gcsafe.} =
+proc childrenHtml(node: Node): string {.gcsafe, raises: [].} =
+  ## Renders the children of a bounded node tree.
   for child in node.children:
     result.add(toHtml(child))
 
-proc toHtml*(node: Node): string {.gcsafe.} =
+proc toHtml*(node: Node): string {.gcsafe, raises: [].} =
   ## Renders a node tree as HTML. All text and URLs are escaped and links
   ## with unsafe schemes are rendered as their text only.
   case node.kind
@@ -449,10 +1148,37 @@ proc toHtml*(node: Node): string {.gcsafe.} =
       "<p>" & childrenHtml(node) & "</p>\n"
   of Heading:
     "<h" & $node.level & ">" & childrenHtml(node) & "</h" & $node.level & ">\n"
+  of Blockquote:
+    "<blockquote>\n" & childrenHtml(node) & "</blockquote>\n"
+  of ThematicBreak:
+    "<hr />\n"
   of BulletList:
     "<ul>\n" & childrenHtml(node) & "</ul>\n"
   of ListItem:
     "<li>" & childrenHtml(node) & "</li>\n"
+  of Table:
+    var html = "<table>\n"
+    if node.children.len > 0:
+      html.add("<thead>\n" & toHtml(node.children[0]) & "</thead>\n")
+      if node.children.len > 1:
+        html.add("<tbody>\n")
+        for i in 1 ..< node.children.len:
+          html.add(toHtml(node.children[i]))
+        html.add("</tbody>\n")
+    html & "</table>\n"
+  of TableRow:
+    "<tr>\n" & childrenHtml(node) & "</tr>\n"
+  of TableCell:
+    let
+      tag = if node.header: "th" else: "td"
+      alignment =
+        case node.alignment
+        of DefaultAlignment: ""
+        of LeftAlignment: " align=\"left\""
+        of CenterAlignment: " align=\"center\""
+        of RightAlignment: " align=\"right\""
+    "<" & tag & alignment & ">" & childrenHtml(node) &
+      "</" & tag & ">\n"
   of CodeBlock:
     if node.info.len > 0:
       "<pre><code class=\"language-" & escapeHtml(node.info) & "\">" &
@@ -463,17 +1189,28 @@ proc toHtml*(node: Node): string {.gcsafe.} =
     escapeHtml(node.text)
   of Strong:
     "<strong>" & childrenHtml(node) & "</strong>"
+  of Emphasis:
+    "<em>" & childrenHtml(node) & "</em>"
+  of Strikethrough:
+    "<del>" & childrenHtml(node) & "</del>"
   of Code:
     "<code>" & escapeHtml(node.text) & "</code>"
   of Link:
     if isSafeUrl(node.url):
-      "<a href=\"" & escapeHtml(node.url) & "\">" & childrenHtml(node) & "</a>"
+      let title =
+        if node.title.len > 0: " title=\"" & escapeHtml(node.title) & "\""
+        else: ""
+      "<a href=\"" & escapeHtml(node.url) & "\"" & title & ">" &
+        childrenHtml(node) & "</a>"
     else:
       childrenHtml(node)
   of Image:
     if isSafeUrl(node.url):
+      let title =
+        if node.title.len > 0: " title=\"" & escapeHtml(node.title) & "\""
+        else: ""
       "<img src=\"" & escapeHtml(node.url) & "\" alt=\"" &
-        escapeHtml(node.alt) & "\" />"
+        escapeHtml(node.alt) & "\"" & title & " />"
     else:
       escapeHtml(node.alt)
   of Embed:
@@ -485,6 +1222,6 @@ proc toHtml*(node: Node): string {.gcsafe.} =
   of HardBreak:
     "<br />\n"
 
-proc markdownToHtml*(text: string): string =
+proc markdownToHtml*(text: string): string {.raises: [MarkyError].} =
   ## Parses markdown and renders it as HTML in one call.
   parseMarkdown(text).toHtml()
