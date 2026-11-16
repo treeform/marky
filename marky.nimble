@@ -1,6 +1,6 @@
-version     = "0.0.0"
+version     = "0.1.0"
 author      = "Andre von Houck"
-description = "A small tasteful markdown subset: parse to a node tree, then render."
+description = "A Markdown subset parser with a node tree and HTML renderer."
 license     = "MIT"
 
 srcDir = "src"
