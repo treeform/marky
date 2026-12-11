@@ -21,4 +21,6 @@ jobs:
           cd ..
           nimby create
           nimby install "${{ github.event.repository.name }}/${{ github.event.repository.name }}.nimble"
+      - run: nim check tests/tests.nim
       - run: nim r tests/tests.nim
+      - run: nim r -d:release tests/tests.nim

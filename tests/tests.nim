@@ -74,6 +74,10 @@ echo "Testing code spans."
 doAssert html("`a`") == "<p><code>a</code></p>\n"
 doAssert html("`<b>`") == "<p><code>&lt;b&gt;</code></p>\n"
 doAssert html("``a`b``") == "<p><code>a`b</code></p>\n"
+doAssert html("`` ` ``") == "<p><code>`</code></p>\n"
+doAssert html("` a `") == "<p><code>a</code></p>\n"
+doAssert html("`  `") == "<p><code>  </code></p>\n"
+doAssert html("``  `  ``") == "<p><code> ` </code></p>\n"
 doAssert html("`unterminated") == "<p>`unterminated</p>\n"
 doAssert html("a `` b") == "<p>a `` b</p>\n"
 doAssert html("`**x**`") == "<p><code>**x**</code></p>\n"
@@ -280,8 +284,6 @@ for round in 0 ..< 3000:
   for c in text:
     if c == '<':
       doAssert "<b>" notin output
-
-echo "All tests passed."
 
 echo "Testing blog-derived edge cases."
 doAssert html("```<div>x</div>```") == "<p><code>&lt;div&gt;x&lt;/div&gt;</code></p>\n"

@@ -408,7 +408,11 @@ proc parseCodeSpan(p: var InlineParser): bool =
   p.backtickCursor[n] = cursor + 1
   p.flush()
   var node = newNode(NodeKind.Code)
-  node.text = p.text[p.pos + n ..< closing].replace("\n", " ")
+  var content = p.text[p.pos + n ..< closing].replace("\n", " ")
+  if content.len >= 2 and content[0] == ' ' and content[^1] == ' ' and
+    not content.allCharsInSet({' '}):
+      content = content[1 .. ^2]
+  node.text = content
   p.children.add(node)
   p.pos = closing + n
   true

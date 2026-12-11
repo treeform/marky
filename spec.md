@@ -92,11 +92,12 @@ nesting and no numbered list.
 
 ### Fenced code
 
-A line of three or more backticks with no further backticks on the line
-opens a code block; the same count or more of backticks alone on a line
-closes it. Text between is verbatim. The rest of the opening line is the
-info string. An unterminated fence runs to the end of the input.
-Indented code blocks are not supported.
+A line of three or more backticks after up to three leading spaces, with no
+further backticks on the line, opens a code block; the same count or more of
+backticks alone on a line (also after up to three leading spaces) closes it.
+Text between is verbatim. The rest of the opening line is the info string. An
+unterminated fence runs to the end of the input. Indented code blocks are not
+supported.
 
 ### Table
 
@@ -132,7 +133,9 @@ content, so strikethrough can contain emphasis, strong text, or links.
 ### Code span
 
 A run of N backticks opens a span closed by the next run of exactly N
-backticks. Content is verbatim. An unclosed run is text.
+backticks. Content is verbatim except that newlines become spaces and a single
+leading and trailing space are stripped when both are present and the span is
+not all spaces. An unclosed run is text.
 
 ### Link
 
@@ -191,7 +194,7 @@ common accidental-markdown footgun, or meaningless in Silky.
 
 ## Node tree
 
-One `Node` object with a `kind` and a `children` list.
+One discriminated `Node` object with a `{.pure.}` `kind` and a `children` list.
 
 | Kind | Fields | Children |
 |---|---|---|
@@ -219,13 +222,15 @@ One `Node` object with a `kind` and a `children` list.
 
 ## HTML renderer
 
-`toHtml(node)` escapes all text and URLs. A `Link` or `Image` whose URL
-scheme is not `http`, `https`, `mailto` or relative renders as its text
-or alt only. Emphasis renders as `em`, strong text as `strong`, and
-strikethrough as `del`. Blockquotes wrap their child blocks in `blockquote`.
-Tables use `table`, `thead`, `tbody`, `tr`, `th`, and `td`, with optional
-`align` attributes on cells. A table without body rows has no `tbody`.
-Optional link and image titles are escaped before
-being emitted as `title` attributes. No raw HTML is accepted.
-`markdownToHtml(text)` does both steps and is GC-safe for use inside
-threaded server handlers.
+`toHtml(node, options = defaultHtmlOptions())` escapes all text and URLs. A
+`Link` or `Image` whose URL scheme is not `http`, `https`, `mailto` or relative
+renders as its text or alt only. Emphasis renders as `em`, strong text as
+`strong`, and strikethrough as `del`. Blockquotes wrap their child blocks in
+`blockquote`. Tables use `table`, `thead`, `tbody`, `tr`, `th`, and `td`, with
+optional `align` (or `style="text-align:..."` via `HtmlOptions`) attributes on
+cells. A table without body rows has no `tbody`. Optional link, image, and
+embed titles are escaped before being emitted as `title` attributes.
+`HtmlOptions` also supports `externalLinkRel`, `externalLinkTarget`,
+`headingIds`, and `allowEmbeds`. No raw HTML is accepted.
+`markdownToHtml(text, options = defaultHtmlOptions())` does both steps and is
+GC-safe for use inside threaded server handlers.
