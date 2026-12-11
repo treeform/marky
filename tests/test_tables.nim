@@ -1,4 +1,4 @@
-import std/strutils, marky
+import std/[strutils, tables], marky
 
 const
   TableSamples = [
@@ -35,7 +35,10 @@ proc testTables*() =
   let table = parseMarkdown(
     "plain | left | center | right\n- | :- | :-: | -:\nx | y"
   ).children[0]
-  doAssert table.kind == marky.Table
+  var stdTable: Table[string, int]
+  stdTable["ok"] = 1
+  doAssert stdTable["ok"] == 1
+  doAssert table.kind == NodeKind.Table
   doAssert table.children.len == 2
   for i, alignment in [
     DefaultAlignment, LeftAlignment, CenterAlignment, RightAlignment
@@ -92,15 +95,15 @@ proc testTables*() =
     "| A | B |\n| --- | --x |",
     "A \\| B\n---"
   ]:
-    doAssert parseMarkdown(source).children[0].kind != marky.Table
+    doAssert parseMarkdown(source).children[0].kind != NodeKind.Table
   doAssert parseMarkdown("A\n---").children[0].kind == Heading
-  doAssert parseMarkdown("A\n|-|").children[0].kind == marky.Table
-  doAssert parseMarkdown("| A |\n---").children[0].kind == marky.Table
-  doAssert parseMarkdown("||\n|-|").children[0].kind == marky.Table
+  doAssert parseMarkdown("A\n|-|").children[0].kind == NodeKind.Table
+  doAssert parseMarkdown("| A |\n---").children[0].kind == NodeKind.Table
+  doAssert parseMarkdown("||\n|-|").children[0].kind == NodeKind.Table
   for following in ["# Heading", "> Quote", "- List", "---", "```\ncode"]:
     let document = parseMarkdown("| A |\n|-|\n" & following)
     doAssert document.children.len == 2
-    doAssert document.children[0].kind == marky.Table
+    doAssert document.children[0].kind == NodeKind.Table
     doAssert document.children[0].children.len == 1
   let ordinary = parseMarkdown("A | B\n- | -\nrow\n\nParagraph")
   doAssert ordinary.children.len == 2
@@ -111,7 +114,7 @@ proc testTables*() =
   let adjacent = parseMarkdown("Paragraph\nA | B\n- | -\nvalue | 1")
   doAssert adjacent.children.len == 2
   doAssert adjacent.children[0].kind == Paragraph
-  doAssert adjacent.children[1].kind == marky.Table
+  doAssert adjacent.children[1].kind == NodeKind.Table
   doAssert "<table>" notin markdownToHtml("```\nA | B\n- | -\n```")
 
   echo "Testing tables inside blockquotes."

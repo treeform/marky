@@ -147,7 +147,7 @@ doAssert html("![](https://youtu.be/g4jWiTtYDrM \"Demo <video>\")") ==
   "src=\"https://www.youtube.com/embed/g4jWiTtYDrM\" " &
   "title=\"Demo &lt;video&gt;\" frameborder=\"0\" allowfullscreen>" &
   "</iframe></div>\n"
-doAssert Node(kind: marky.Embed, url: "javascript:alert(1)").toHtml() == ""
+doAssert Node(kind: NodeKind.Embed, url: "javascript:alert(1)").toHtml() == ""
 doAssert Node(kind: Heading, level: 0, children: @[Node(kind: Text, text: "x")]).toHtml() ==
   "<h1>x</h1>\n"
 doAssert Node(kind: Heading, level: 9, children: @[Node(kind: Text, text: "x")]).toHtml() ==
@@ -298,8 +298,44 @@ echo "All edge case tests passed."
 echo "Testing markdownToHtml is GC-safe for threaded servers."
 proc renderInHandler(text: string): string {.gcsafe.} =
   ## Exercises rendering in a threaded server callback.
+  let tree = parseMarkdown(text)
+  discard parseInlines(text)
+  discard escapeHtml(text)
+  discard isSafeUrl("/ok")
+  discard tree.toHtml()
   markdownToHtml(text)
 doAssert renderInHandler("**ok**") == "<p><strong>ok</strong></p>\n"
+
+echo "Testing HtmlOptions."
+let extOpts = HtmlOptions(
+  externalLinkRel: "noopener noreferrer",
+  externalLinkTarget: "_blank",
+  useStyleAlignment: true,
+  headingIds: true,
+  allowEmbeds: false
+)
+doAssert markdownToHtml("[ex](https://example.com) and [rel](/local)", extOpts) ==
+  "<p><a href=\"https://example.com\" target=\"_blank\" " &
+  "rel=\"noopener noreferrer\">ex</a> and <a href=\"/local\">rel</a></p>\n"
+doAssert markdownToHtml("## Hello, World! 123", extOpts) ==
+  "<h2 id=\"hello-world-123\">Hello, World! 123</h2>\n"
+doAssert markdownToHtml("| A | B | C |\n| :- | :-: | -: |\n| 1 | 2 | 3 |", extOpts) ==
+  "<table>\n<thead>\n<tr>\n" &
+  "<th style=\"text-align:left\">A</th>\n" &
+  "<th style=\"text-align:center\">B</th>\n" &
+  "<th style=\"text-align:right\">C</th>\n" &
+  "</tr>\n</thead>\n<tbody>\n<tr>\n" &
+  "<td style=\"text-align:left\">1</td>\n" &
+  "<td style=\"text-align:center\">2</td>\n" &
+  "<td style=\"text-align:right\">3</td>\n" &
+  "</tr>\n</tbody>\n</table>\n"
+doAssert markdownToHtml("![](https://youtu.be/g4jWiTtYDrM \"Watch\")", extOpts) ==
+  "<p><a href=\"https://www.youtube.com/embed/g4jWiTtYDrM\" " &
+  "target=\"_blank\" rel=\"noopener noreferrer\">Watch</a></p>\n"
+doAssert markdownToHtml("![](https://youtu.be/g4jWiTtYDrM)", extOpts) ==
+  "<p><a href=\"https://www.youtube.com/embed/g4jWiTtYDrM\" " &
+  "target=\"_blank\" rel=\"noopener noreferrer\">" &
+  "https://www.youtube.com/embed/g4jWiTtYDrM</a></p>\n"
 testExtensions()
 testQuotes()
 testTables()

@@ -50,7 +50,7 @@ proc testExtensions*() =
         check(source, "<hr />\n")
         let rule = parseMarkdown(source).children[0]
         doAssert rule.kind == ThematicBreak
-        doAssert rule.children.len == 0 and rule.text.len == 0
+        doAssert rule.children.len == 0
     check(repeat(marker, 100), "<hr />\n")
     check("    " & repeat(marker, 3),
       "<p>" & repeat(marker, 3) & "</p>\n")
