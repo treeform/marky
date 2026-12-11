@@ -86,6 +86,9 @@ type
     pending: string
     children: seq[Node]
     openers: seq[Opener]
+    backticksIndexed: bool
+    backtickRuns: tables.Table[int, seq[int]]
+    backtickCursor: tables.Table[int, int]
 
   QuoteTail = object
     paragraph: bool
@@ -324,8 +327,11 @@ proc closeLink(
   p.close(openerIndex, node)
   while node.children.len > 0 and node.children[^1].kind == SoftBreak:
     node.children.setLen(node.children.len - 1)
-  while node.children.len > 0 and node.children[0].kind == SoftBreak:
-    node.children.delete(0)
+  var leading = 0
+  while leading < node.children.len and node.children[leading].kind == SoftBreak:
+    inc leading
+  if leading > 0:
+    node.children = node.children[leading .. ^1]
   if kind == Image:
     node.alt = plainText(node.children)
     node.children = @[]
@@ -339,28 +345,43 @@ proc closeLink(
       if p.openers[i].kind == Link:
         p.openers[i].active = false
 
+proc indexBackticks(p: var InlineParser) =
+  ## Indexes all backtick runs from p.pos onward once so code spans stay O(N).
+  p.backticksIndexed = true
+  var i = p.pos
+  while i < p.text.len:
+    if p.text[i] == '`':
+      let start = i
+      while i < p.text.len and p.text[i] == '`':
+        inc i
+      p.backtickRuns.mgetOrPut(i - start, @[]).add(start)
+    else:
+      inc i
+
 proc parseCodeSpan(p: var InlineParser): bool =
   ## Handles a backtick run at p.pos. Returns false if it does not close.
   var n = 0
   while p.pos + n < p.text.len and p.text[p.pos + n] == '`':
     inc n
-  var i = p.pos + n
-  while i < p.text.len:
-    if p.text[i] == '`':
-      var m = 0
-      while i + m < p.text.len and p.text[i + m] == '`':
-        inc m
-      if m == n:
-        p.flush()
-        var node = newNode(Code)
-        node.text = p.text[p.pos + n ..< i].replace("\n", " ")
-        p.children.add(node)
-        p.pos = i + m
-        return true
-      i += m
-    else:
-      inc i
-  false
+  if not p.backticksIndexed:
+    p.indexBackticks()
+  let runs = p.backtickRuns.getOrDefault(n)
+  if runs.len == 0:
+    return false
+  var cursor = p.backtickCursor.getOrDefault(n)
+  while cursor < runs.len and runs[cursor] <= p.pos:
+    inc cursor
+  if cursor >= runs.len:
+    p.backtickCursor[n] = cursor
+    return false
+  let closing = runs[cursor]
+  p.backtickCursor[n] = cursor + 1
+  p.flush()
+  var node = newNode(Code)
+  node.text = p.text[p.pos + n ..< closing].replace("\n", " ")
+  p.children.add(node)
+  p.pos = closing + n
+  true
 
 proc mergeText(nodes: seq[Node]): seq[Node] =
   ## Joins neighbouring Text nodes left behind by unmatched openers.
@@ -742,41 +763,55 @@ proc setextLevel(line: string): int =
   if content.allCharsInSet({'-'}):
     return 2
 
+proc parseReferenceLine(
+  line: string,
+  key: var string,
+  target: var LinkTarget,
+  hasTitle: var bool
+): bool =
+  ## Parses a single-line reference definition without allocating a table.
+  var first = 0
+  while first < line.len and line[first] == ' ':
+    inc first
+  if first > 3 or first >= line.len or line[first] != '[':
+    return false
+  let closing = scanLabel(line, first)
+  if closing < 0 or closing + 1 >= line.len or line[closing + 1] != ':':
+    return false
+  key = referenceKey(line[first + 1 ..< closing])
+  if key.len == 0:
+    return false
+  var pos = closing + 2
+  skipWhitespace(line, pos)
+  let destinationStart = pos
+  if not scanDestination(line, pos, target.url) or pos == destinationStart:
+    return false
+  let beforeSpace = pos
+  skipWhitespace(line, pos)
+  hasTitle = false
+  if pos < line.len:
+    if pos == beforeSpace or not scanTitle(line, pos, target.title):
+      return false
+    skipWhitespace(line, pos)
+    if pos != line.len:
+      return false
+    hasTitle = true
+  true
+
 proc referenceDefinition(
   lines: seq[string],
   index: int,
   references: var References
 ): int =
   ## Consumes a complete definition at a block boundary, keeping the first.
-  let line = lines[index]
-  var first = 0
-  while first < line.len and line[first] == ' ':
-    inc first
-  if first > 3 or first >= line.len or line[first] != '[':
-    return 0
-  let closing = scanLabel(line, first)
-  if closing < 0 or closing + 1 >= line.len or line[closing + 1] != ':':
-    return 0
-  let key = referenceKey(line[first + 1 ..< closing])
-  if key.len == 0:
-    return 0
   var
-    pos = closing + 2
+    key = ""
     target: LinkTarget
-  skipWhitespace(line, pos)
-  let destinationStart = pos
-  if not scanDestination(line, pos, target.url) or pos == destinationStart:
+    hasTitle = false
+  if not parseReferenceLine(lines[index], key, target, hasTitle):
     return 0
-  let beforeSpace = pos
-  skipWhitespace(line, pos)
   result = 1
-  if pos < line.len:
-    if pos == beforeSpace or not scanTitle(line, pos, target.title):
-      return 0
-    skipWhitespace(line, pos)
-    if pos != line.len:
-      return 0
-  elif index + 1 < lines.len:
+  if not hasTitle and index + 1 < lines.len:
     let next = lines[index + 1]
     var titlePos = 0
     skipWhitespace(next, titlePos)
@@ -950,9 +985,12 @@ proc updateQuoteTail(tail: var QuoteTail, content: string, depth: int) =
       tail.paragraph = false
   else:
     if not tail.paragraph:
-      var references: References
-      if referenceDefinition(@[line], 0, references) > 0:
-        tail.reference = true
+      var
+        key = ""
+        target: LinkTarget
+        hasTitle = false
+      if parseReferenceLine(line, key, target, hasTitle):
+        tail.reference = not hasTitle
         return
     tail.paragraph = true
     tail.tableHeader = line
@@ -1111,6 +1149,25 @@ proc resolveInlines(nodes: seq[Node], references: References) =
     elif node.kind in {Blockquote, BulletList, Table, TableRow}:
       resolveInlines(node.children, references)
 
+proc splitLinesNormalized(text: string): seq[string] =
+  ## Splits text on LF, CRLF, or CR without copying LF-only inputs.
+  var start = 0
+  var i = 0
+  while i < text.len:
+    if text[i] == '\n':
+      result.add(text[start ..< i])
+      inc i
+      start = i
+    elif text[i] == '\r':
+      result.add(text[start ..< i])
+      inc i
+      if i < text.len and text[i] == '\n':
+        inc i
+      start = i
+    else:
+      inc i
+  result.add(text[start ..< text.len])
+
 proc parseMarkdown*(text: string): Node {.raises: [MarkyError].} =
   ## Parses blocks before inlines so later definitions can resolve links.
   if text.len > MaxInputSize:
@@ -1118,7 +1175,7 @@ proc parseMarkdown*(text: string): Node {.raises: [MarkyError].} =
       MarkyError,
       "Input larger than " & $MaxInputSize & " bytes"
     )
-  let lines = text.replace("\r\n", "\n").replace("\r", "\n").split('\n')
+  let lines = splitLinesNormalized(text)
   var
     references: References
     tableCells = 0
@@ -1126,9 +1183,8 @@ proc parseMarkdown*(text: string): Node {.raises: [MarkyError].} =
   result.children = parseBlocks(lines, references, 0, tableCells)
   resolveInlines(result.children, references)
 
-proc escapeHtml*(text: string): string =
-  ## Escapes text for use in HTML content or a double quoted attribute.
-  result = newStringOfCap(text.len)
+proc appendEscapedHtml(result: var string, text: string) {.gcsafe, raises: [].} =
+  ## Appends HTML-escaped text to result.
   for c in text:
     case c
     of '&': result.add("&amp;")
@@ -1136,6 +1192,11 @@ proc escapeHtml*(text: string): string =
     of '>': result.add("&gt;")
     of '"': result.add("&quot;")
     else: result.add(c)
+
+proc escapeHtml*(text: string): string =
+  ## Escapes text for use in HTML content or a double quoted attribute.
+  result = newStringOfCap(text.len)
+  result.appendEscapedHtml(text)
 
 proc isSafeUrl*(url: string): bool =
   ## Allows http, https, mailto and relative URLs. Any other scheme is
@@ -1154,106 +1215,153 @@ proc isSafeUrl*(url: string): bool =
       return true
   true
 
-proc toHtml*(node: Node): string {.gcsafe, raises: [].}
+proc renderHtml(node: Node, result: var string) {.gcsafe, raises: [].}
 
-proc childrenHtml(node: Node): string {.gcsafe, raises: [].} =
-  ## Renders the children of a bounded node tree.
+proc renderChildrenHtml(node: Node, result: var string) {.gcsafe, raises: [].} =
+  ## Appends rendered HTML for all children of a bounded node tree.
   for child in node.children:
-    result.add(toHtml(child))
+    renderHtml(child, result)
+
+proc renderHtml(node: Node, result: var string) {.gcsafe, raises: [].} =
+  ## Appends rendered HTML for a node into a single output buffer.
+  case node.kind
+  of Document:
+    renderChildrenHtml(node, result)
+  of Paragraph:
+    if node.children.len == 1 and node.children[0].kind == Embed:
+      renderChildrenHtml(node, result)
+      result.add('\n')
+    else:
+      result.add("<p>")
+      renderChildrenHtml(node, result)
+      result.add("</p>\n")
+  of Heading:
+    let level = clamp(node.level, 1, 6)
+    result.add("<h")
+    result.add($level)
+    result.add('>')
+    renderChildrenHtml(node, result)
+    result.add("</h")
+    result.add($level)
+    result.add(">\n")
+  of Blockquote:
+    result.add("<blockquote>\n")
+    renderChildrenHtml(node, result)
+    result.add("</blockquote>\n")
+  of ThematicBreak:
+    result.add("<hr />\n")
+  of BulletList:
+    result.add("<ul>\n")
+    renderChildrenHtml(node, result)
+    result.add("</ul>\n")
+  of ListItem:
+    result.add("<li>")
+    renderChildrenHtml(node, result)
+    result.add("</li>\n")
+  of Table:
+    result.add("<table>\n")
+    if node.children.len > 0:
+      result.add("<thead>\n")
+      renderHtml(node.children[0], result)
+      result.add("</thead>\n")
+      if node.children.len > 1:
+        result.add("<tbody>\n")
+        for i in 1 ..< node.children.len:
+          renderHtml(node.children[i], result)
+        result.add("</tbody>\n")
+    result.add("</table>\n")
+  of TableRow:
+    result.add("<tr>\n")
+    renderChildrenHtml(node, result)
+    result.add("</tr>\n")
+  of TableCell:
+    let tag = if node.header: "th" else: "td"
+    result.add('<')
+    result.add(tag)
+    case node.alignment
+    of DefaultAlignment: discard
+    of LeftAlignment: result.add(" align=\"left\"")
+    of CenterAlignment: result.add(" align=\"center\"")
+    of RightAlignment: result.add(" align=\"right\"")
+    result.add('>')
+    renderChildrenHtml(node, result)
+    result.add("</")
+    result.add(tag)
+    result.add(">\n")
+  of CodeBlock:
+    if node.info.len > 0:
+      result.add("<pre><code class=\"language-")
+      result.appendEscapedHtml(node.info)
+      result.add("\">")
+    else:
+      result.add("<pre><code>")
+    result.appendEscapedHtml(node.text)
+    result.add("</code></pre>\n")
+  of Text:
+    result.appendEscapedHtml(node.text)
+  of Strong:
+    result.add("<strong>")
+    renderChildrenHtml(node, result)
+    result.add("</strong>")
+  of Emphasis:
+    result.add("<em>")
+    renderChildrenHtml(node, result)
+    result.add("</em>")
+  of Strikethrough:
+    result.add("<del>")
+    renderChildrenHtml(node, result)
+    result.add("</del>")
+  of Code:
+    result.add("<code>")
+    result.appendEscapedHtml(node.text)
+    result.add("</code>")
+  of Link:
+    if isSafeUrl(node.url):
+      result.add("<a href=\"")
+      result.appendEscapedHtml(node.url)
+      result.add('"')
+      if node.title.len > 0:
+        result.add(" title=\"")
+        result.appendEscapedHtml(node.title)
+        result.add('"')
+      result.add('>')
+      renderChildrenHtml(node, result)
+      result.add("</a>")
+    else:
+      renderChildrenHtml(node, result)
+  of Image:
+    if isSafeUrl(node.url):
+      result.add("<img src=\"")
+      result.appendEscapedHtml(node.url)
+      result.add("\" alt=\"")
+      result.appendEscapedHtml(node.alt)
+      result.add('"')
+      if node.title.len > 0:
+        result.add(" title=\"")
+        result.appendEscapedHtml(node.title)
+        result.add('"')
+      result.add(" />")
+    else:
+      result.appendEscapedHtml(node.alt)
+  of Embed:
+    if isSafeUrl(node.url):
+      result.add("<div class=\"video-container\"><iframe width=\"853\" height=\"480\" src=\"")
+      result.appendEscapedHtml(node.url)
+      result.add('"')
+      if node.title.len > 0:
+        result.add(" title=\"")
+        result.appendEscapedHtml(node.title)
+        result.add('"')
+      result.add(" frameborder=\"0\" allowfullscreen></iframe></div>")
+  of SoftBreak:
+    result.add('\n')
+  of HardBreak:
+    result.add("<br />\n")
 
 proc toHtml*(node: Node): string {.gcsafe, raises: [].} =
   ## Renders a node tree as HTML. All text and URLs are escaped and links
   ## with unsafe schemes are rendered as their text only.
-  case node.kind
-  of Document:
-    childrenHtml(node)
-  of Paragraph:
-    if node.children.len == 1 and node.children[0].kind == Embed:
-      childrenHtml(node) & "\n"
-    else:
-      "<p>" & childrenHtml(node) & "</p>\n"
-  of Heading:
-    let level = clamp(node.level, 1, 6)
-    "<h" & $level & ">" & childrenHtml(node) & "</h" & $level & ">\n"
-  of Blockquote:
-    "<blockquote>\n" & childrenHtml(node) & "</blockquote>\n"
-  of ThematicBreak:
-    "<hr />\n"
-  of BulletList:
-    "<ul>\n" & childrenHtml(node) & "</ul>\n"
-  of ListItem:
-    "<li>" & childrenHtml(node) & "</li>\n"
-  of Table:
-    var html = "<table>\n"
-    if node.children.len > 0:
-      html.add("<thead>\n" & toHtml(node.children[0]) & "</thead>\n")
-      if node.children.len > 1:
-        html.add("<tbody>\n")
-        for i in 1 ..< node.children.len:
-          html.add(toHtml(node.children[i]))
-        html.add("</tbody>\n")
-    html & "</table>\n"
-  of TableRow:
-    "<tr>\n" & childrenHtml(node) & "</tr>\n"
-  of TableCell:
-    let
-      tag = if node.header: "th" else: "td"
-      alignment =
-        case node.alignment
-        of DefaultAlignment: ""
-        of LeftAlignment: " align=\"left\""
-        of CenterAlignment: " align=\"center\""
-        of RightAlignment: " align=\"right\""
-    "<" & tag & alignment & ">" & childrenHtml(node) &
-      "</" & tag & ">\n"
-  of CodeBlock:
-    if node.info.len > 0:
-      "<pre><code class=\"language-" & escapeHtml(node.info) & "\">" &
-        escapeHtml(node.text) & "</code></pre>\n"
-    else:
-      "<pre><code>" & escapeHtml(node.text) & "</code></pre>\n"
-  of Text:
-    escapeHtml(node.text)
-  of Strong:
-    "<strong>" & childrenHtml(node) & "</strong>"
-  of Emphasis:
-    "<em>" & childrenHtml(node) & "</em>"
-  of Strikethrough:
-    "<del>" & childrenHtml(node) & "</del>"
-  of Code:
-    "<code>" & escapeHtml(node.text) & "</code>"
-  of Link:
-    if isSafeUrl(node.url):
-      let title =
-        if node.title.len > 0: " title=\"" & escapeHtml(node.title) & "\""
-        else: ""
-      "<a href=\"" & escapeHtml(node.url) & "\"" & title & ">" &
-        childrenHtml(node) & "</a>"
-    else:
-      childrenHtml(node)
-  of Image:
-    if isSafeUrl(node.url):
-      let title =
-        if node.title.len > 0: " title=\"" & escapeHtml(node.title) & "\""
-        else: ""
-      "<img src=\"" & escapeHtml(node.url) & "\" alt=\"" &
-        escapeHtml(node.alt) & "\"" & title & " />"
-    else:
-      escapeHtml(node.alt)
-  of Embed:
-    if isSafeUrl(node.url):
-      let title =
-        if node.title.len > 0: " title=\"" & escapeHtml(node.title) & "\""
-        else: ""
-      "<div class=\"video-container\"><iframe width=\"853\" height=\"480\" src=\"" &
-        escapeHtml(node.url) & "\"" & title &
-        " frameborder=\"0\" allowfullscreen></iframe></div>"
-    else:
-      ""
-  of SoftBreak:
-    "\n"
-  of HardBreak:
-    "<br />\n"
+  renderHtml(node, result)
 
 proc markdownToHtml*(text: string): string {.raises: [MarkyError].} =
   ## Parses markdown and renders it as HTML in one call.

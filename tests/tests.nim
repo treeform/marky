@@ -12,6 +12,7 @@ doAssert html("  indented\n  lines") == "<p>indented\nlines</p>\n"
 doAssert html("\n\n\n") == ""
 doAssert html("") == ""
 doAssert html("a\r\nb\r\n\r\nc") == "<p>a\nb</p>\n<p>c</p>\n"
+doAssert html("a\rb\r\rc") == "<p>a\nb</p>\n<p>c</p>\n"
 
 echo "Testing headings."
 doAssert html("# One") == "<h1>One</h1>\n"
@@ -248,6 +249,13 @@ survives("```\n".repeat(10_000))
 survives("\x00\x01\x02\xff\xfe")
 survives("\xc3\x28 invalid utf8 \xe2\x82")
 survives("[a](b" & "\x00" & ")")
+var distinctBackticks = newStringOfCap(600_000)
+for n in 1 .. 1000:
+  distinctBackticks.add('`'.repeat(n))
+  distinctBackticks.add('a')
+doAssert html(distinctBackticks).startsWith("<p>`a``a```a")
+let newlineLink = parseInlines("[" & "\n".repeat(20_000) & "a](/b)")
+doAssert newlineLink.len == 1 and newlineLink[0].toHtml() == "<a href=\"/b\">a</a>"
 doAssert html("[a](" & "x".repeat(MaxUrlLength + 1) & ")") ==
   "<p>[a](" & "x".repeat(MaxUrlLength + 1) & ")</p>\n"
 doAssert html("[a](" & "x".repeat(MaxUrlLength - 1) & ")") ==
