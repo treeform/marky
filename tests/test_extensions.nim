@@ -21,11 +21,18 @@ const StreamSamples = [
   "```markdown\n[ref]: /literal\n**literal**\n```"
 ]
 
+var extCtx = initMarkyContext()
+
 proc check(source, expected: string) =
   ## Compares rendered syntax and reports the original failing sample.
   let actual = markdownToHtml(source)
   doAssert actual == expected,
     source & "\nExpected: " & expected & "\nActual: " & actual
+  extCtx.parse(source)
+  let flatActual = extCtx.toHtml()
+  doAssert flatActual == expected,
+    "MarkyContext mismatch:\n" & source &
+    "\nExpected: " & expected & "\nActual: " & flatActual
 
 proc testExtensions*() =
   ## Checks chat Markdown syntax and every prefix received while streaming.

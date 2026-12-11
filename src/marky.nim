@@ -5,7 +5,7 @@
 ## Unfinished constructs stay readable as text. There is no raw HTML.
 
 import std/[strutils, tables]
-from std/unicode import Rune, runeAt, toLower, isWhiteSpace
+from std/unicode import Rune, runeAt, runeLenAt, toLower, toUTF8, isWhiteSpace
 
 const
   MaxInputSize* = 1 shl 20
@@ -901,6 +901,14 @@ proc splitTableRow(line: string): tuple[cells: seq[string], pipes: bool] =
 
 proc tableColumns(header, delimiter: string): seq[TableAlignment] =
   ## Recognizes matching header and delimiter cells with column alignments.
+  var hasDash = false
+  for c in delimiter:
+    if c == '-':
+      hasDash = true
+    elif c notin {':', '|', ' ', '\t', '\r'}:
+      return
+  if not hasDash:
+    return
   let
     head = splitTableRow(header)
     rule = splitTableRow(delimiter)
@@ -1246,17 +1254,28 @@ proc escapeHtml*(text: string): string {.gcsafe, raises: [].} =
   result = newStringOfCap(text.len)
   result.appendEscapedHtml(text)
 
+proc startsWithAsciiLower(text, prefix: string): bool {.inline.} =
+  if text.len < prefix.len:
+    return false
+  for i in 0 ..< prefix.len:
+    var c = text[i]
+    if c in {'A' .. 'Z'}:
+      c = chr(c.ord + 32)
+    if c != prefix[i]:
+      return false
+  true
+
 proc isSafeUrl*(url: string): bool {.gcsafe, raises: [].} =
   ## Allows http, https, mailto and relative URLs. Any other scheme is
   ## rejected, as is anything holding control characters.
   for c in url:
     if c < ' ' or c == '\127':
       return false
-  let lower = url.toLowerAscii()
-  if lower.startsWith("http://") or lower.startsWith("https://") or
-      lower.startsWith("mailto:"):
+  if startsWithAsciiLower(url, "http://") or
+      startsWithAsciiLower(url, "https://") or
+      startsWithAsciiLower(url, "mailto:"):
     return true
-  for c in lower:
+  for c in url:
     if c == ':':
       return false
     if c in {'/', '?', '#'}:
@@ -1265,8 +1284,7 @@ proc isSafeUrl*(url: string): bool {.gcsafe, raises: [].} =
 
 proc isExternalUrl(url: string): bool {.gcsafe, raises: [].} =
   ## Reports whether url uses an http or https scheme.
-  let lower = url.toLowerAscii()
-  lower.startsWith("http://") or lower.startsWith("https://")
+  startsWithAsciiLower(url, "http://") or startsWithAsciiLower(url, "https://")
 
 proc headingSlug(node: Node): string {.gcsafe, raises: [].} =
   ## Builds a lowercase ASCII slug from a heading's plain text.
@@ -1496,3 +1514,5 @@ proc markdownToHtml*(
 ): string {.gcsafe, raises: [MarkyError].} =
   ## Parses markdown and renders it as HTML in one call.
   parseMarkdown(text).toHtml(options)
+
+include marky/context

@@ -11,10 +11,16 @@ const
     "| café | 世界 |\n| --- | --- |\n| élève | 😊 |"
   ]
 
+var tableCtx = initMarkyContext()
+
 proc checkTable(source, expected: string) =
   ## Compares parsed HTML against an exact table rendering.
   let rendered = markdownToHtml(source)
   doAssert rendered == expected, source & "\n" & rendered
+  tableCtx.parse(source)
+  let flatRendered = tableCtx.toHtml()
+  doAssert flatRendered == expected,
+    "MarkyContext mismatch:\n" & source & "\n" & flatRendered
 
 proc testTables*() =
   ## Exercises table nodes, inline contents, bounds, and streamed prefixes.

@@ -15,11 +15,18 @@ const QuoteSamples = [
   "> ```\n> > literal marker\n> ```\n\n\\> escaped marker"
 ]
 
+var quoteCtx = initMarkyContext()
+
 proc checkQuote(source, expected: string) =
   ## Compares quoted block rendering and reports its complete source.
   let actual = markdownToHtml(source)
   doAssert actual == expected,
     source & "\nExpected: " & expected & "\nActual: " & actual
+  quoteCtx.parse(source)
+  let flatActual = quoteCtx.toHtml()
+  doAssert flatActual == expected,
+    "MarkyContext mismatch:\n" & source &
+    "\nExpected: " & expected & "\nActual: " & flatActual
 
 proc testQuotes*() =
   ## Checks nested quote blocks, references, and partial streamed input.

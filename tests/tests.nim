@@ -1,8 +1,15 @@
 import std/strutils, marky, test_extensions, test_quotes, test_tables
 
+var sharedCtx = initMarkyContext()
+
 proc html(text: string): string =
-  ## Renders a complete Markdown sample.
-  markdownToHtml(text)
+  ## Renders a complete Markdown sample and verifies MarkyContext matches.
+  result = markdownToHtml(text)
+  sharedCtx.parse(text)
+  let flatHtml = sharedCtx.toHtml()
+  doAssert flatHtml == result,
+    "MarkyContext mismatch for:\n" & text &
+    "\nExpected: " & result & "\nActual: " & flatHtml
 
 echo "Testing paragraphs."
 doAssert html("hello") == "<p>hello</p>\n"
@@ -338,6 +345,33 @@ doAssert markdownToHtml("![](https://youtu.be/g4jWiTtYDrM)", extOpts) ==
   "<p><a href=\"https://www.youtube.com/embed/g4jWiTtYDrM\" " &
   "target=\"_blank\" rel=\"noopener noreferrer\">" &
   "https://www.youtube.com/embed/g4jWiTtYDrM</a></p>\n"
+
+echo "Testing MarkyContext tree API and steady-state reuse."
+var ctx = initMarkyContext()
+ctx.parse("## Hi **there**\n\n* one\n* two\n\n```nim\nx\n```")
+doAssert ctx.nodes[0].kind == NodeKind.Document
+doAssert ctx.childCount(0) == 3
+var topKids: seq[int32]
+for k in ctx.children(0):
+  topKids.add(k)
+doAssert ctx.nodes[topKids[0]].kind == NodeKind.Heading
+doAssert ctx.nodes[topKids[0]].level == 2
+let hTextIdx = ctx.nodes[topKids[0]].firstChild
+doAssert ctx.spanText(ctx.nodes[hTextIdx].text) == "Hi "
+doAssert ctx.nodes[topKids[2]].kind == NodeKind.CodeBlock
+doAssert ctx.spanText(ctx.nodes[topKids[2]].info) == "nim"
+doAssert ctx.spanText(ctx.nodes[topKids[2]].text) == "x\n"
+ctx.parse("[ex](https://example.com) and ## Hello!")
+doAssert ctx.toHtml(extOpts) == markdownToHtml("[ex](https://example.com) and ## Hello!", extOpts)
+# Warm up context and verify repeated parses do not grow occupied memory.
+let reuseSample = "# Title\n\nSome **bold** and `code` with [link](/x).\n\n| A | B |\n| - | - |\n| 1 | 2 |\n"
+ctx.parse(reuseSample)
+let memBefore = getOccupiedMem()
+for i in 0 ..< 1000:
+  ctx.parse(reuseSample)
+let memAfter = getOccupiedMem()
+doAssert memAfter == memBefore,
+  "Expected zero steady-state allocations: before=" & $memBefore & " after=" & $memAfter
 testExtensions()
 testQuotes()
 testTables()
