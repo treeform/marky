@@ -4,37 +4,30 @@ nim	MaxNesting	marky.html#MaxNesting	const MaxNesting		13
 nim	MaxUrlLength	marky.html#MaxUrlLength	const MaxUrlLength		15
 nim	MaxTableCells	marky.html#MaxTableCells	const MaxTableCells		17
 nim	MarkyError	marky.html#MarkyError	object MarkyError		21
-nim	Document	marky.html#Document	NodeKind.Document		24
-nim	Paragraph	marky.html#Paragraph	NodeKind.Paragraph		24
-nim	Heading	marky.html#Heading	NodeKind.Heading		24
-nim	Blockquote	marky.html#Blockquote	NodeKind.Blockquote		24
-nim	ThematicBreak	marky.html#ThematicBreak	NodeKind.ThematicBreak		24
-nim	BulletList	marky.html#BulletList	NodeKind.BulletList		24
-nim	ListItem	marky.html#ListItem	NodeKind.ListItem		24
-nim	CodeBlock	marky.html#CodeBlock	NodeKind.CodeBlock		24
-nim	Text	marky.html#Text	NodeKind.Text		24
-nim	Strong	marky.html#Strong	NodeKind.Strong		24
-nim	Emphasis	marky.html#Emphasis	NodeKind.Emphasis		24
-nim	Strikethrough	marky.html#Strikethrough	NodeKind.Strikethrough		24
-nim	Code	marky.html#Code	NodeKind.Code		24
-nim	Link	marky.html#Link	NodeKind.Link		24
-nim	Image	marky.html#Image	NodeKind.Image		24
-nim	Embed	marky.html#Embed	NodeKind.Embed		24
-nim	SoftBreak	marky.html#SoftBreak	NodeKind.SoftBreak		24
-nim	HardBreak	marky.html#HardBreak	NodeKind.HardBreak		24
-nim	Table	marky.html#Table	NodeKind.Table		24
-nim	TableRow	marky.html#TableRow	NodeKind.TableRow		24
-nim	TableCell	marky.html#TableCell	NodeKind.TableCell		24
 nim	NodeKind	marky.html#NodeKind	enum NodeKind		24
 nim	DefaultAlignment	marky.html#DefaultAlignment	TableAlignment.DefaultAlignment		47
 nim	LeftAlignment	marky.html#LeftAlignment	TableAlignment.LeftAlignment		47
 nim	CenterAlignment	marky.html#CenterAlignment	TableAlignment.CenterAlignment		47
 nim	RightAlignment	marky.html#RightAlignment	TableAlignment.RightAlignment		47
 nim	TableAlignment	marky.html#TableAlignment	enum TableAlignment		47
-nim	Node	marky.html#Node	type Node		50
-nim	parseInlines	marky.html#parseInlines,string	proc parseInlines(text: string): seq[Node]		648
-nim	parseMarkdown	marky.html#parseMarkdown,string	proc parseMarkdown(text: string): Node		1088
-nim	escapeHtml	marky.html#escapeHtml,string	proc escapeHtml(text: string): string		1103
-nim	isSafeUrl	marky.html#isSafeUrl,string	proc isSafeUrl(url: string): bool		1114
-nim	toHtml	marky.html#toHtml,Node	proc toHtml(node: Node): string		1131
-nim	markdownToHtml	marky.html#markdownToHtml,string	proc markdownToHtml(text: string): string		1225
+nim	HtmlOptions	marky.html#HtmlOptions	object HtmlOptions		50
+nim	Node	marky.html#Node	type Node		62
+nim	defaultHtmlOptions	marky.html#defaultHtmlOptions	proc defaultHtmlOptions(): HtmlOptions		83
+nim	parseInlines	marky.html#parseInlines,string	proc parseInlines(text: string): seq[Node]		719
+nim	parseMarkdown	marky.html#parseMarkdown,string	proc parseMarkdown(text: string): Node		1227
+nim	escapeHtml	marky.html#escapeHtml,string	proc escapeHtml(text: string): string		1252
+nim	isSafeUrl	marky.html#isSafeUrl,string	proc isSafeUrl(url: string): bool		1268
+nim	toHtml	marky.html#toHtml,Node	proc toHtml(node: Node; options = defaultHtmlOptions()): string		1503
+nim	markdownToHtml	marky.html#markdownToHtml,string	proc markdownToHtml(text: string; options = defaultHtmlOptions()): string		1511
+nim	TextSpan	marky.html#TextSpan	object TextSpan		5
+nim	FlatNode	marky.html#FlatNode	object FlatNode		10
+nim	MarkyContext	marky.html#MarkyContext	object MarkyContext		48
+nim	initMarkyContext	marky.html#initMarkyContext,int,int	proc initMarkyContext(nodeCap = 256; bufCap = 4096): MarkyContext		67
+nim	spanView	marky.html#spanView.t,MarkyContext,TextSpan	template spanView(ctx: MarkyContext; span: TextSpan): openArray[char]		75
+nim	spanText	marky.html#spanText,MarkyContext,TextSpan	proc spanText(ctx: MarkyContext; span: TextSpan): string		82
+nim	children	marky.html#children.i,MarkyContext,int32	iterator children(ctx: MarkyContext; nodeIdx: int32): int32		89
+nim	childCount	marky.html#childCount,MarkyContext,int32	proc childCount(ctx: MarkyContext; nodeIdx: int32): int		96
+nim	parse	marky.html#parse,MarkyContext,string	proc parse(ctx: var MarkyContext; text: string)		1717
+nim	renderFlatHtml	marky.html#renderFlatHtml,MarkyContext,int32,HtmlOptions,string	proc renderFlatHtml(ctx: MarkyContext; nodeIdx: int32; options: HtmlOptions;\n               result: var string)		1824
+nim	toHtml	marky.html#toHtml,MarkyContext	proc toHtml(ctx: MarkyContext; options = defaultHtmlOptions()): string		2033
+nimgrp	tohtml	marky.html#toHtml-procs-all	proc		1503

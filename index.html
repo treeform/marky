@@ -16,10 +16,10 @@
 <link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAABmJLR0QA/wD/AP+gvaeTAAAACXBIWXMAAA3XAAAN1wFCKJt4AAAAB3RJTUUH4QQQEwksSS9ZWwAAAk1JREFUWMPtll2ITVEUx39nn/O7Y5qR8f05wtCUUr6ZIS++8pEnkZInPImneaCQ5METNdOkeFBKUhMPRIkHKfEuUZSUlGlKPN2TrgfncpvmnntnmlEyq1Z7t89/rf9a6+y99oZxGZf/XeIq61EdtgKXgdXA0xrYAvBjOIF1AI9zvjcC74BSpndrJPkBWDScTF8Aa4E3wDlgHbASaANmVqlcCnwHvgDvgVfAJ+AikAAvgfVZwLnSVZHZaOuKoQi3ZOMi4NkYkpe1p4J7A8BpYAD49hfIy/oqG0+hLomiKP2L5L+1ubn5115S+3OAn4EnwBlgMzCjyt6ZAnQCJ4A7wOs88iRJHvw50HoujuPBoCKwHWiosy8MdfZnAdcHk8dxXFJ3VQbQlCTJvRBCGdRbD4M6uc5glpY3eAihpN5S5w12diSEcCCEcKUO4ljdr15T76ur1FDDLIQQ3qv71EdDOe3Kxj3leRXyk+pxdWnFWod6Wt2bY3de3aSuUHcPBVimHs7mK9WrmeOF6lR1o9qnzskh2ar2qm1qizpfXaPeVGdlmGN5pb09qMxz1Xb1kLqgzn1RyH7JUXW52lr5e/Kqi9qpto7V1atuUzfnARrV7jEib1T76gG2qxdGmXyiekkt1GswPTtek0aBfJp6YySGBfWg2tPQ0FAYgf1stUfdmdcjarbYJEniKIq6gY/Aw+zWHAC+p2labGpqiorFYgGYCEzN7oQdQClN07O1/EfDyGgC0ALMBdYAi4FyK+4H3gLPsxfR1zRNi+NP7nH5J+QntnXe5B5mpfQAAAAASUVORK5CYII=">
 
 <!-- CSS -->
-<link rel="stylesheet" type="text/css" href="nimdoc.out.css?v=2.4.0">
+<link rel="stylesheet" type="text/css" href="nimdoc.out.css?v=2.4.2">
 
 <!-- JS -->
-<script type="text/javascript" src="dochack.js?v=2.4.0"></script>
+<script type="text/javascript" src="dochack.js?v=2.4.2"></script>
 </head>
 <body>
   <div class="document" id="documentId">
@@ -64,24 +64,57 @@
   <details open>
     <summary><a class="reference reference-toplevel" href="#7" id="57">Types</a></summary>
     <ul class="simple simple-toc-section">
-      <li><a class="reference" href="#MarkyError" title="MarkyError = object of CatchableError">MarkyError</a></li>
-<li><a class="reference" href="#Node" title="Node = ref object
+      <li><a class="reference" href="#FlatNode" title="FlatNode = object
   kind*: NodeKind
-  level*: int                ## Heading: 1 to 6.
-  text*: string              ## Text, Code, CodeBlock.
-  info*: string              ## CodeBlock: the language after the opening fence.
-  url*: string               ## Link, Image, Embed.
-  alt*: string               ## Image.
-  title*: string             ## Optional Link, Image or Embed title.
-  alignment*: TableAlignment ## TableCell: the column alignment.
-  header*: bool              ## TableCell: whether it belongs to the header row.
-  children*: seq[Node]">Node</a></li>
-<li><a class="reference" href="#NodeKind" title="NodeKind = enum
+  level*: uint8              ## Heading: 1 to 6.
+  alignment*: TableAlignment ## TableCell: column alignment.
+  header*: bool              ## TableCell: whether in header row.
+  firstChild*: int32         ## First child index in ctx.nodes, or -1.
+  lastChild*: int32          ## Last child index in ctx.nodes, or -1.
+  nextSibling*: int32        ## Next sibling index in ctx.nodes, or -1.
+  text*: TextSpan            ## Text, Code, CodeBlock.
+  info*: TextSpan            ## CodeBlock: info string.
+  url*: TextSpan             ## Link, Image, Embed.
+  alt*: TextSpan             ## Image: plain-text alt.
+  title*: TextSpan           ## Link, Image, Embed: optional title.">FlatNode</a></li>
+<li><a class="reference" href="#HtmlOptions" title="HtmlOptions = object
+  externalLinkRel*: string   ## Optional rel attribute for http/https links (e.g. &quot;noopener noreferrer&quot;).
+  externalLinkTarget*: string ## Optional target attribute for http/https links (e.g. &quot;_blank&quot;).
+  useStyleAlignment*: bool   ## Emit style=&quot;text-align:...&quot; instead of align=&quot;...&quot; on table cells.
+  headingIds*: bool          ## Emit id=&quot;...&quot; slug attributes on headings.
+  allowEmbeds*: bool         ## Render Embed nodes as YouTube iframes (default true).">HtmlOptions</a></li>
+<li><a class="reference" href="#MarkyContext" title="MarkyContext = object
+  nodes*: seq[FlatNode]
+  buf*: string">MarkyContext</a></li>
+<li><a class="reference" href="#MarkyError" title="MarkyError = object of CatchableError">MarkyError</a></li>
+<li><a class="reference" href="#Node" title="Node = ref object
+  children*: seq[Node]
+  case kind*: NodeKind
+  of Heading:
+    level*: int              ## Heading: 1 to 6.
+  of Text, Code, CodeBlock:
+    text*: string            ## Text, Code, CodeBlock.
+    info*: string            ## CodeBlock: the language after the opening fence.
+  of Link, Image, Embed:
+    url*: string             ## Link, Image, Embed.
+    alt*: string             ## Image.
+    title*: string           ## Optional Link, Image or Embed title.
+  of TableCell:
+    alignment*: TableAlignment ## TableCell: the column alignment.
+    header*: bool            ## TableCell: whether it belongs to the header row.
+  of Document, Paragraph, Blockquote, ThematicBreak, BulletList, ListItem,
+     Strong, Emphasis, Strikethrough, SoftBreak, HardBreak, NodeKind.Table,
+     TableRow:
+    nil">Node</a></li>
+<li><a class="reference" href="#NodeKind" title="NodeKind {.pure.} = enum
   Document, Paragraph, Heading, Blockquote, ThematicBreak, BulletList, ListItem,
   CodeBlock, Text, Strong, Emphasis, Strikethrough, Code, Link, Image, Embed,
   SoftBreak, HardBreak, Table, TableRow, TableCell">NodeKind</a></li>
 <li><a class="reference" href="#TableAlignment" title="TableAlignment = enum
   DefaultAlignment, LeftAlignment, CenterAlignment, RightAlignment">TableAlignment</a></li>
+<li><a class="reference" href="#TextSpan" title="TextSpan = object
+  start*: int32
+  len*: int32">TextSpan</a></li>
 
     </ul>
   </details>
@@ -102,8 +135,20 @@
   <details open>
     <summary><a class="reference reference-toplevel" href="#12" id="62">Procs</a></summary>
     <ul class="simple simple-toc-section">
-      <ul class="simple nested-toc-section">escapeHtml
+      <ul class="simple nested-toc-section">childCount
+  <li><a class="reference" href="#childCount%2CMarkyContext%2Cint32" title="childCount(ctx: MarkyContext; nodeIdx: int32): int">childCount(ctx: MarkyContext; nodeIdx: int32): int</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">defaultHtmlOptions
+  <li><a class="reference" href="#defaultHtmlOptions" title="defaultHtmlOptions(): HtmlOptions">defaultHtmlOptions(): HtmlOptions</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">escapeHtml
   <li><a class="reference" href="#escapeHtml%2Cstring" title="escapeHtml(text: string): string">escapeHtml(text: string): string</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">initMarkyContext
+  <li><a class="reference" href="#initMarkyContext%2Cint%2Cint" title="initMarkyContext(nodeCap = 256; bufCap = 4096): MarkyContext">initMarkyContext(nodeCap = 256; bufCap = 4096): MarkyContext</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">isSafeUrl
@@ -111,7 +156,11 @@
 
 </ul>
 <ul class="simple nested-toc-section">markdownToHtml
-  <li><a class="reference" href="#markdownToHtml%2Cstring" title="markdownToHtml(text: string): string">markdownToHtml(text: string): string</a></li>
+  <li><a class="reference" href="#markdownToHtml%2Cstring" title="markdownToHtml(text: string; options = defaultHtmlOptions()): string">markdownToHtml(text: string; options = defaultHtmlOptions()): string</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">parse
+  <li><a class="reference" href="#parse%2CMarkyContext%2Cstring" title="parse(ctx: var MarkyContext; text: string)">parse(ctx: var MarkyContext; text: string)</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">parseInlines
@@ -122,8 +171,43 @@
   <li><a class="reference" href="#parseMarkdown%2Cstring" title="parseMarkdown(text: string): Node">parseMarkdown(text: string): Node</a></li>
 
 </ul>
+<ul class="simple nested-toc-section">renderFlatHtml
+  <li><a class="reference" href="#renderFlatHtml%2CMarkyContext%2Cint32%2CHtmlOptions%2Cstring" title="renderFlatHtml(ctx: MarkyContext; nodeIdx: int32; options: HtmlOptions;
+               result: var string)">renderFlatHtml(ctx: MarkyContext; nodeIdx: int32; options: HtmlOptions;
+               result: var string)</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">spanText
+  <li><a class="reference" href="#spanText%2CMarkyContext%2CTextSpan" title="spanText(ctx: MarkyContext; span: TextSpan): string">spanText(ctx: MarkyContext; span: TextSpan): string</a></li>
+
+</ul>
 <ul class="simple nested-toc-section">toHtml
-  <li><a class="reference" href="#toHtml%2CNode" title="toHtml(node: Node): string">toHtml(node: Node): string</a></li>
+  <li><a class="reference" href="#toHtml%2CMarkyContext" title="toHtml(ctx: MarkyContext; options = defaultHtmlOptions()): string">toHtml(ctx: MarkyContext; options = defaultHtmlOptions()): string</a></li>
+<li><a class="reference" href="#toHtml%2CNode" title="toHtml(node: Node; options = defaultHtmlOptions()): string">toHtml(node: Node; options = defaultHtmlOptions()): string</a></li>
+
+</ul>
+
+    </ul>
+  </details>
+</li>
+<li>
+  <details open>
+    <summary><a class="reference reference-toplevel" href="#15" id="65">Iterators</a></summary>
+    <ul class="simple simple-toc-section">
+      <ul class="simple nested-toc-section">children
+  <li><a class="reference" href="#children.i%2CMarkyContext%2Cint32" title="children(ctx: MarkyContext; nodeIdx: int32): int32">children(ctx: MarkyContext; nodeIdx: int32): int32</a></li>
+
+</ul>
+
+    </ul>
+  </details>
+</li>
+<li>
+  <details open>
+    <summary><a class="reference reference-toplevel" href="#18" id="68">Templates</a></summary>
+    <ul class="simple simple-toc-section">
+      <ul class="simple nested-toc-section">spanView
+  <li><a class="reference" href="#spanView.t%2CMarkyContext%2CTextSpan" title="spanView(ctx: MarkyContext; span: TextSpan): openArray[char]">spanView(ctx: MarkyContext; span: TextSpan): openArray[char]</a></li>
 
 </ul>
 
@@ -142,11 +226,60 @@
     
     <p class="module-desc"><p>Marky: a small markdown subset parsed into a node tree, then rendered.</p>
 <p>Supports headings, blockquotes, tables, thematic breaks, lists, code, emphasis, links, images, reference definitions, autolinks and escapes. Unfinished constructs stay readable as text. There is no raw HTML.</p>
-</p>
+Reusable flat-arena Markdown parser context for near-zero-allocation repeated parsing (e.g. Silky / Runway streaming frames).</p>
     <div class="section" id="7">
   <h1><a class="toc-backref" href="#7">Types</a></h1>
   <dl class="item">
-    <div id="MarkyError">
+    <div id="FlatNode">
+  <dt><pre><a href="#FlatNode"><span class="Identifier">FlatNode</span></a> <span class="Other">=</span> <span class="Keyword">object</span>
+  <span class="Identifier">kind</span><span class="Operator">*</span><span class="Other">:</span> <a href="#NodeKind"><span class="Identifier">NodeKind</span></a>
+  <span class="Identifier">level</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">uint8</span>              <span class="Comment">## Heading: 1 to 6.</span>
+  <span class="Identifier">alignment</span><span class="Operator">*</span><span class="Other">:</span> <a href="#TableAlignment"><span class="Identifier">TableAlignment</span></a> <span class="Comment">## TableCell: column alignment.</span>
+  <span class="Identifier">header</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>              <span class="Comment">## TableCell: whether in header row.</span>
+  <span class="Identifier">firstChild</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int32</span>         <span class="Comment">## First child index in ctx.nodes, or -1.</span>
+  <span class="Identifier">lastChild</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int32</span>          <span class="Comment">## Last child index in ctx.nodes, or -1.</span>
+  <span class="Identifier">nextSibling</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int32</span>        <span class="Comment">## Next sibling index in ctx.nodes, or -1.</span>
+  <span class="Identifier">text</span><span class="Operator">*</span><span class="Other">:</span> <a href="#TextSpan"><span class="Identifier">TextSpan</span></a>            <span class="Comment">## Text, Code, CodeBlock.</span>
+  <span class="Identifier">info</span><span class="Operator">*</span><span class="Other">:</span> <a href="#TextSpan"><span class="Identifier">TextSpan</span></a>            <span class="Comment">## CodeBlock: info string.</span>
+  <span class="Identifier">url</span><span class="Operator">*</span><span class="Other">:</span> <a href="#TextSpan"><span class="Identifier">TextSpan</span></a>             <span class="Comment">## Link, Image, Embed.</span>
+  <span class="Identifier">alt</span><span class="Operator">*</span><span class="Other">:</span> <a href="#TextSpan"><span class="Identifier">TextSpan</span></a>             <span class="Comment">## Image: plain-text alt.</span>
+  <span class="Identifier">title</span><span class="Operator">*</span><span class="Other">:</span> <a href="#TextSpan"><span class="Identifier">TextSpan</span></a>           <span class="Comment">## Link, Image, Embed: optional title.</span></pre></dt>
+  <dd>
+    
+    Value-type AST node stored in MarkyContext.nodes (no heap pointers).
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L10" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L10" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+<div id="HtmlOptions">
+  <dt><pre><a href="#HtmlOptions"><span class="Identifier">HtmlOptions</span></a> <span class="Other">=</span> <span class="Keyword">object</span>
+  <span class="Identifier">externalLinkRel</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>   <span class="Comment">## Optional rel attribute for http/https links (e.g. &quot;noopener noreferrer&quot;).</span>
+  <span class="Identifier">externalLinkTarget</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span> <span class="Comment">## Optional target attribute for http/https links (e.g. &quot;_blank&quot;).</span>
+  <span class="Identifier">useStyleAlignment</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>   <span class="Comment">## Emit style=&quot;text-align:...&quot; instead of align=&quot;...&quot; on table cells.</span>
+  <span class="Identifier">headingIds</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>          <span class="Comment">## Emit id=&quot;...&quot; slug attributes on headings.</span>
+  <span class="Identifier">allowEmbeds</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>         <span class="Comment">## Render Embed nodes as YouTube iframes (default true).</span></pre></dt>
+  <dd>
+    
+    
+    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L50" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L50" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+<div id="MarkyContext">
+  <dt><pre><a href="#MarkyContext"><span class="Identifier">MarkyContext</span></a> <span class="Other">=</span> <span class="Keyword">object</span>
+  <span class="Identifier">nodes</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="#FlatNode"><span class="Identifier">FlatNode</span></a><span class="Other">]</span>
+  <span class="Identifier">buf</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span></pre></dt>
+  <dd>
+    
+    Reusable parser context. Calling ctx.parse(text) resets lengths and refills the existing node and text arenas without reallocating.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L48" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L48" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+<div id="MarkyError">
   <dt><pre><a href="#MarkyError"><span class="Identifier">MarkyError</span></a> <span class="Other">=</span> <span class="Keyword">object</span> <span class="Keyword">of</span> <span class="Identifier">CatchableError</span></pre></dt>
   <dd>
     
@@ -158,26 +291,34 @@
 </div>
 <div id="Node">
   <dt><pre><a href="#Node"><span class="Identifier">Node</span></a> <span class="Other">=</span> <span class="Keyword">ref</span> <span class="Keyword">object</span>
-  <span class="Identifier">kind</span><span class="Operator">*</span><span class="Other">:</span> <a href="#NodeKind"><span class="Identifier">NodeKind</span></a>
-  <span class="Identifier">level</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int</span>                <span class="Comment">## Heading: 1 to 6.</span>
-  <span class="Identifier">text</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>              <span class="Comment">## Text, Code, CodeBlock.</span>
-  <span class="Identifier">info</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>              <span class="Comment">## CodeBlock: the language after the opening fence.</span>
-  <span class="Identifier">url</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>               <span class="Comment">## Link, Image, Embed.</span>
-  <span class="Identifier">alt</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>               <span class="Comment">## Image.</span>
-  <span class="Identifier">title</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>             <span class="Comment">## Optional Link, Image or Embed title.</span>
-  <span class="Identifier">alignment</span><span class="Operator">*</span><span class="Other">:</span> <a href="#TableAlignment"><span class="Identifier">TableAlignment</span></a> <span class="Comment">## TableCell: the column alignment.</span>
-  <span class="Identifier">header</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>              <span class="Comment">## TableCell: whether it belongs to the header row.</span>
-  <span class="Identifier">children</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="#Node"><span class="Identifier">Node</span></a><span class="Other">]</span></pre></dt>
+  <span class="Identifier">children</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="#Node"><span class="Identifier">Node</span></a><span class="Other">]</span>
+  <span class="Keyword">case</span> <span class="Identifier">kind</span><span class="Operator">*</span><span class="Other">:</span> <a href="#NodeKind"><span class="Identifier">NodeKind</span></a>
+  <span class="Keyword">of</span> <span class="Identifier">Heading</span><span class="Other">:</span>
+    <span class="Identifier">level</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int</span>              <span class="Comment">## Heading: 1 to 6.</span>
+  <span class="Keyword">of</span> <span class="Identifier">Text</span><span class="Other">,</span> <span class="Identifier">Code</span><span class="Other">,</span> <span class="Identifier">CodeBlock</span><span class="Other">:</span>
+    <span class="Identifier">text</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>            <span class="Comment">## Text, Code, CodeBlock.</span>
+    <span class="Identifier">info</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>            <span class="Comment">## CodeBlock: the language after the opening fence.</span>
+  <span class="Keyword">of</span> <span class="Identifier">Link</span><span class="Other">,</span> <span class="Identifier">Image</span><span class="Other">,</span> <span class="Identifier">Embed</span><span class="Other">:</span>
+    <span class="Identifier">url</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>             <span class="Comment">## Link, Image, Embed.</span>
+    <span class="Identifier">alt</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>             <span class="Comment">## Image.</span>
+    <span class="Identifier">title</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>           <span class="Comment">## Optional Link, Image or Embed title.</span>
+  <span class="Keyword">of</span> <span class="Identifier">TableCell</span><span class="Other">:</span>
+    <span class="Identifier">alignment</span><span class="Operator">*</span><span class="Other">:</span> <a href="#TableAlignment"><span class="Identifier">TableAlignment</span></a> <span class="Comment">## TableCell: the column alignment.</span>
+    <span class="Identifier">header</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>            <span class="Comment">## TableCell: whether it belongs to the header row.</span>
+  <span class="Keyword">of</span> <span class="Identifier">Document</span><span class="Other">,</span> <span class="Identifier">Paragraph</span><span class="Other">,</span> <span class="Identifier">Blockquote</span><span class="Other">,</span> <span class="Identifier">ThematicBreak</span><span class="Other">,</span> <span class="Identifier">BulletList</span><span class="Other">,</span> <span class="Identifier">ListItem</span><span class="Other">,</span>
+     <span class="Identifier">Strong</span><span class="Other">,</span> <span class="Identifier">Emphasis</span><span class="Other">,</span> <span class="Identifier">Strikethrough</span><span class="Other">,</span> <span class="Identifier">SoftBreak</span><span class="Other">,</span> <span class="Identifier">HardBreak</span><span class="Other">,</span> <span class="Identifier">NodeKind</span><span class="Other">.</span><span class="Identifier">Table</span><span class="Other">,</span>
+     <span class="Identifier">TableRow</span><span class="Other">:</span>
+    <span class="Keyword">nil</span></pre></dt>
   <dd>
     
     
-    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L50" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
-<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L50" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L62" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L62" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
 
   </dd>
 </div>
 <div id="NodeKind">
-  <dt><pre><a href="#NodeKind"><span class="Identifier">NodeKind</span></a> <span class="Other">=</span> <span class="Keyword">enum</span>
+  <dt><pre><a href="#NodeKind"><span class="Identifier">NodeKind</span></a> {.<span class="Identifier">pure</span>.} <span class="Other">=</span> <span class="Keyword">enum</span>
   <span class="Identifier">Document</span><span class="Other">,</span> <span class="Identifier">Paragraph</span><span class="Other">,</span> <span class="Identifier">Heading</span><span class="Other">,</span> <span class="Identifier">Blockquote</span><span class="Other">,</span> <span class="Identifier">ThematicBreak</span><span class="Other">,</span> <span class="Identifier">BulletList</span><span class="Other">,</span> <span class="Identifier">ListItem</span><span class="Other">,</span>
   <span class="Identifier">CodeBlock</span><span class="Other">,</span> <span class="Identifier">Text</span><span class="Other">,</span> <span class="Identifier">Strong</span><span class="Other">,</span> <span class="Identifier">Emphasis</span><span class="Other">,</span> <span class="Identifier">Strikethrough</span><span class="Other">,</span> <span class="Identifier">Code</span><span class="Other">,</span> <span class="Identifier">Link</span><span class="Other">,</span> <span class="Identifier">Image</span><span class="Other">,</span> <span class="Identifier">Embed</span><span class="Other">,</span>
   <span class="Identifier">SoftBreak</span><span class="Other">,</span> <span class="Identifier">HardBreak</span><span class="Other">,</span> <span class="Identifier">Table</span><span class="Other">,</span> <span class="Identifier">TableRow</span><span class="Other">,</span> <span class="Identifier">TableCell</span></pre></dt>
@@ -197,6 +338,18 @@
     
     <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L47" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
 <a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L47" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+<div id="TextSpan">
+  <dt><pre><a href="#TextSpan"><span class="Identifier">TextSpan</span></a> <span class="Other">=</span> <span class="Keyword">object</span>
+  <span class="Identifier">start</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int32</span>
+  <span class="Identifier">len</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int32</span></pre></dt>
+  <dd>
+    
+    Byte range [start, start + len) inside MarkyContext.buf.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L5" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L5" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
 
   </dd>
 </div>
@@ -252,14 +405,57 @@
 <div class="section" id="12">
   <h1><a class="toc-backref" href="#12">Procs</a></h1>
   <dl class="item">
-    <div id="escapeHtml-procs-all">
+    <div id="childCount-procs-all">
+  <div id="childCount,MarkyContext,int32">
+  <dt><pre><span class="Keyword">proc</span> <a href="#childCount%2CMarkyContext%2Cint32"><span class="Identifier">childCount</span></a><span class="Other">(</span><span class="Identifier">ctx</span><span class="Other">:</span> <a href="#MarkyContext"><span class="Identifier">MarkyContext</span></a><span class="Other">;</span> <span class="Identifier">nodeIdx</span><span class="Other">:</span> <span class="Identifier">int32</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">int</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Counts direct children of nodeIdx.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L96" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L96" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+
+</div>
+<div id="defaultHtmlOptions-procs-all">
+  <div id="defaultHtmlOptions">
+  <dt><pre><span class="Keyword">proc</span> <a href="#defaultHtmlOptions"><span class="Identifier">defaultHtmlOptions</span></a><span class="Other">(</span><span class="Other">)</span><span class="Other">:</span> <a href="#HtmlOptions"><span class="Identifier">HtmlOptions</span></a> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Returns the default HTML rendering options.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L83" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L83" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+
+</div>
+<div id="escapeHtml-procs-all">
   <div id="escapeHtml,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#escapeHtml%2Cstring"><span class="Identifier">escapeHtml</span></a><span class="Other">(</span><span class="Identifier">text</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#escapeHtml%2Cstring"><span class="Identifier">escapeHtml</span></a><span class="Other">(</span><span class="Identifier">text</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
+                                        <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Escapes text for use in HTML content or a double quoted attribute.
-    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1103" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
-<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1103" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1252" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1252" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+
+</div>
+<div id="initMarkyContext-procs-all">
+  <div id="initMarkyContext,int,int">
+  <dt><pre><span class="Keyword">proc</span> <a href="#initMarkyContext%2Cint%2Cint"><span class="Identifier">initMarkyContext</span></a><span class="Other">(</span><span class="Identifier">nodeCap</span> <span class="Other">=</span> <span class="DecNumber">256</span><span class="Other">;</span> <span class="Identifier">bufCap</span> <span class="Other">=</span> <span class="DecNumber">4096</span><span class="Other">)</span><span class="Other">:</span> <a href="#MarkyContext"><span class="Identifier">MarkyContext</span></a> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span>
+    <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Creates a reusable MarkyContext with optional initial capacities.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L67" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L67" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
 
   </dd>
 </div>
@@ -267,12 +463,12 @@
 </div>
 <div id="isSafeUrl-procs-all">
   <div id="isSafeUrl,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#isSafeUrl%2Cstring"><span class="Identifier">isSafeUrl</span></a><span class="Other">(</span><span class="Identifier">url</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#isSafeUrl%2Cstring"><span class="Identifier">isSafeUrl</span></a><span class="Other">(</span><span class="Identifier">url</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Allows http, https, mailto and relative URLs. Any other scheme is rejected, as is anything holding control characters.
-    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1114" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
-<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1114" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1268" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1268" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
 
   </dd>
 </div>
@@ -280,13 +476,27 @@
 </div>
 <div id="markdownToHtml-procs-all">
   <div id="markdownToHtml,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#markdownToHtml%2Cstring"><span class="Identifier">markdownToHtml</span></a><span class="Other">(</span><span class="Identifier">text</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><a href="#MarkyError"><span class="Identifier">MarkyError</span></a><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">RootEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#markdownToHtml%2Cstring"><span class="Identifier">markdownToHtml</span></a><span class="Other">(</span><span class="Identifier">text</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">options</span> <span class="Other">=</span> <span class="Identifier">defaultHtmlOptions</span><span class="Other">(</span><span class="Other">)</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><a href="#MarkyError"><span class="Identifier">MarkyError</span></a><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">RootEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Parses markdown and renders it as HTML in one call.
-    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1225" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
-<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1225" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1511" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1511" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+
+</div>
+<div id="parse-procs-all">
+  <div id="parse,MarkyContext,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#parse%2CMarkyContext%2Cstring"><span class="Identifier">parse</span></a><span class="Other">(</span><span class="Identifier">ctx</span><span class="Other">:</span> <span class="Keyword">var</span> <a href="#MarkyContext"><span class="Identifier">MarkyContext</span></a><span class="Other">;</span> <span class="Identifier">text</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><a href="#MarkyError"><span class="Identifier">MarkyError</span></a><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Parses Markdown into ctx.nodes (root at index 0), reusing all buffers.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L1717" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L1717" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
 
   </dd>
 </div>
@@ -294,13 +504,13 @@
 </div>
 <div id="parseInlines-procs-all">
   <div id="parseInlines,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#parseInlines%2Cstring"><span class="Identifier">parseInlines</span></a><span class="Other">(</span><span class="Identifier">text</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="#Node"><span class="Identifier">Node</span></a><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><a href="#MarkyError"><span class="Identifier">MarkyError</span></a><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#parseInlines%2Cstring"><span class="Identifier">parseInlines</span></a><span class="Other">(</span><span class="Identifier">text</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="#Node"><span class="Identifier">Node</span></a><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><a href="#MarkyError"><span class="Identifier">MarkyError</span></a><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Parses standalone inlines, leaving unresolved references literal.
-    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L648" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
-<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L648" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L719" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L719" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
 
   </dd>
 </div>
@@ -308,27 +518,106 @@
 </div>
 <div id="parseMarkdown-procs-all">
   <div id="parseMarkdown,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#parseMarkdown%2Cstring"><span class="Identifier">parseMarkdown</span></a><span class="Other">(</span><span class="Identifier">text</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <a href="#Node"><span class="Identifier">Node</span></a> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><a href="#MarkyError"><span class="Identifier">MarkyError</span></a><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
+  <dt><pre><span class="Keyword">proc</span> <a href="#parseMarkdown%2Cstring"><span class="Identifier">parseMarkdown</span></a><span class="Other">(</span><span class="Identifier">text</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <a href="#Node"><span class="Identifier">Node</span></a> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><a href="#MarkyError"><span class="Identifier">MarkyError</span></a><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
     <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Parses blocks before inlines so later definitions can resolve links.
-    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1088" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
-<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1088" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1227" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1227" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+
+</div>
+<div id="renderFlatHtml-procs-all">
+  <div id="renderFlatHtml,MarkyContext,int32,HtmlOptions,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#renderFlatHtml%2CMarkyContext%2Cint32%2CHtmlOptions%2Cstring"><span class="Identifier">renderFlatHtml</span></a><span class="Other">(</span><span class="Identifier">ctx</span><span class="Other">:</span> <a href="#MarkyContext"><span class="Identifier">MarkyContext</span></a><span class="Other">;</span> <span class="Identifier">nodeIdx</span><span class="Other">:</span> <span class="Identifier">int32</span><span class="Other">;</span> <span class="Identifier">options</span><span class="Other">:</span> <a href="#HtmlOptions"><span class="Identifier">HtmlOptions</span></a><span class="Other">;</span>
+                    <span class="Identifier">result</span><span class="Other">:</span> <span class="Keyword">var</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">RootEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L1824" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L1824" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+
+</div>
+<div id="spanText-procs-all">
+  <div id="spanText,MarkyContext,TextSpan">
+  <dt><pre><span class="Keyword">proc</span> <a href="#spanText%2CMarkyContext%2CTextSpan"><span class="Identifier">spanText</span></a><span class="Other">(</span><span class="Identifier">ctx</span><span class="Other">:</span> <a href="#MarkyContext"><span class="Identifier">MarkyContext</span></a><span class="Other">;</span> <span class="Identifier">span</span><span class="Other">:</span> <a href="#TextSpan"><span class="Identifier">TextSpan</span></a><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Copies a TextSpan out of ctx.buf as an owned string.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L82" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L82" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
 
   </dd>
 </div>
 
 </div>
 <div id="toHtml-procs-all">
-  <div id="toHtml,Node">
-  <dt><pre><span class="Keyword">proc</span> <a href="#toHtml%2CNode"><span class="Identifier">toHtml</span></a><span class="Other">(</span><span class="Identifier">node</span><span class="Other">:</span> <a href="#Node"><span class="Identifier">Node</span></a><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span> <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">RootEffect</span><span class="Other">]</span><span class="Other">,</span>
-                                  <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <div id="toHtml,MarkyContext">
+  <dt><pre><span class="Keyword">proc</span> <a href="#toHtml%2CMarkyContext"><span class="Identifier">toHtml</span></a><span class="Other">(</span><span class="Identifier">ctx</span><span class="Other">:</span> <a href="#MarkyContext"><span class="Identifier">MarkyContext</span></a><span class="Other">;</span> <span class="Identifier">options</span> <span class="Other">=</span> <span class="Identifier">defaultHtmlOptions</span><span class="Other">(</span><span class="Other">)</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span>
+    <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">RootEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
+    Renders the parsed document in ctx as HTML.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L2033" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L2033" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+<div id="toHtml,Node">
+  <dt><pre><span class="Keyword">proc</span> <a href="#toHtml%2CNode"><span class="Identifier">toHtml</span></a><span class="Other">(</span><span class="Identifier">node</span><span class="Other">:</span> <a href="#Node"><span class="Identifier">Node</span></a><span class="Other">;</span> <span class="Identifier">options</span> <span class="Other">=</span> <span class="Identifier">defaultHtmlOptions</span><span class="Other">(</span><span class="Other">)</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">gcsafe</span><span class="Other">,</span>
+    <span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">RootEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
     
-    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1131" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
-<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1131" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+    Renders a node tree as HTML. All text and URLs are escaped and links with unsafe schemes are rendered as their text only.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky.nim#L1503" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky.nim#L1503" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+
+</div>
+
+  </dl>
+</div>
+<div class="section" id="15">
+  <h1><a class="toc-backref" href="#15">Iterators</a></h1>
+  <dl class="item">
+    <div id="children-iterators-all">
+  <div id="children.i,MarkyContext,int32">
+  <dt><pre><span class="Keyword">iterator</span> <a href="#children.i%2CMarkyContext%2Cint32"><span class="Identifier">children</span></a><span class="Other">(</span><span class="Identifier">ctx</span><span class="Other">:</span> <a href="#MarkyContext"><span class="Identifier">MarkyContext</span></a><span class="Other">;</span> <span class="Identifier">nodeIdx</span><span class="Other">:</span> <span class="Identifier">int32</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">int32</span> {.<span class="Identifier">inline</span><span class="Other">,</span>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Iterates child node indices of nodeIdx without allocating.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L89" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L89" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
+
+  </dd>
+</div>
+
+</div>
+
+  </dl>
+</div>
+<div class="section" id="18">
+  <h1><a class="toc-backref" href="#18">Templates</a></h1>
+  <dl class="item">
+    <div id="spanView-templates-all">
+  <div id="spanView.t,MarkyContext,TextSpan">
+  <dt><pre><span class="Keyword">template</span> <a href="#spanView.t%2CMarkyContext%2CTextSpan"><span class="Identifier">spanView</span></a><span class="Other">(</span><span class="Identifier">ctx</span><span class="Other">:</span> <a href="#MarkyContext"><span class="Identifier">MarkyContext</span></a><span class="Other">;</span> <span class="Identifier">span</span><span class="Other">:</span> <a href="#TextSpan"><span class="Identifier">TextSpan</span></a><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">openArray</span><span class="Other">[</span><span class="Identifier">char</span><span class="Other">]</span></pre></dt>
+  <dd>
+    
+    Zero-copy view of a TextSpan inside ctx.buf.
+    <a href="https://github.com/treeform/marky/tree/master/src/marky/context.nim#L75" class="link-seesrc" target="_blank">Source</a>&nbsp;&nbsp;
+<a href="https://github.com/treeform/marky/edit/devel/src/marky/context.nim#L75" class="link-seesrc" target="_blank" >Edit</a>&nbsp;&nbsp;
 
   </dd>
 </div>
@@ -344,7 +633,7 @@
       <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-11-16 20:06:59 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-11 18:09:54 UTC</small>
       </div>
     </div>
   </div>
