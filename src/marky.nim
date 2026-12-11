@@ -151,31 +151,47 @@ proc plainText(nodes: seq[Node]): string =
     else:
       result.add(plainText(node.children))
 
-const YoutubePrefixes = [
-  "https://www.youtube.com/watch?v=",
-  "https://youtube.com/watch?v=",
-  "https://youtu.be/",
-  "https://www.youtube.com/embed/",
-  "https://youtube.com/embed/",
-  "http://www.youtube.com/watch?v=",
-  "http://youtu.be/",
-  "http://www.youtube.com/embed/",
-]
+const
+  YoutubeWatchPrefixes = [
+    "https://www.youtube.com/watch?",
+    "https://youtube.com/watch?",
+    "http://www.youtube.com/watch?",
+    "http://youtube.com/watch?",
+  ]
+  YoutubePathPrefixes = [
+    "https://youtu.be/",
+    "https://www.youtube.com/embed/",
+    "https://youtube.com/embed/",
+    "http://youtu.be/",
+    "http://www.youtube.com/embed/",
+    "http://youtube.com/embed/",
+  ]
+
+proc extractYoutubeId(url: string, start: int): string =
+  ## Reads an 11-character YouTube video id starting at start, else "".
+  var i = start
+  while i < url.len and
+    url[i] in {'a' .. 'z', 'A' .. 'Z', '0' .. '9', '-', '_'}:
+      inc i
+  if i - start == 11:
+    return url[start ..< i]
+  ""
 
 proc youtubeId(url: string): string =
   ## Returns the video id if url points at a YouTube video, else "".
-  var rest = url
-  for prefix in YoutubePrefixes:
+  for prefix in YoutubePathPrefixes:
     if url.startsWith(prefix):
-      rest = url[prefix.len .. ^1]
-      var id = ""
-      for c in rest:
-        if c in {'a' .. 'z', 'A' .. 'Z', '0' .. '9', '-', '_'}:
-          id.add(c)
-        else:
+      return extractYoutubeId(url, prefix.len)
+  for prefix in YoutubeWatchPrefixes:
+    if url.startsWith(prefix):
+      var pos = prefix.len
+      while pos < url.len:
+        if url.continuesWith("v=", pos):
+          return extractYoutubeId(url, pos + 2)
+        let amp = url.find('&', pos)
+        if amp < 0:
           break
-      if id.len == 11:
-        return id
+        pos = amp + 1
       return ""
   ""
 
@@ -505,7 +521,7 @@ proc bareAutolink(p: var InlineParser): bool =
   if p.findOpener({Link, Image}) >= 0:
     return false
   if p.pos > 0 and
-    p.text[p.pos - 1] notin Whitespace + {'(', '[', '*', '_', '~'}:
+    p.text[p.pos - 1] notin Whitespace + {'(', '[', '*', '_', '~', '"', '\''}:
       return false
   if p.pos > 1 and p.text[p.pos - 2 ..< p.pos] == "](":
     return false
@@ -531,7 +547,7 @@ proc bareAutolink(p: var InlineParser): bool =
       inc closes
   while finish > p.pos + prefix:
     let c = p.text[finish - 1]
-    if c in {'?', '!', '.', ',', ':', '*', '_', '~', '"', '\'', ']'}:
+    if c in {'?', '!', '.', ',', ':', ';', '*', '_', '~', '"', '\'', ']'}:
       dec finish
     elif c == ')' and closes > opens:
       dec finish
@@ -542,7 +558,7 @@ proc bareAutolink(p: var InlineParser): bool =
     return false
   let
     label = p.text[p.pos ..< finish]
-    url = if prefix == 4: "http://" & label else: label
+    url = if prefix == 4: "https://" & label else: label
   if '.' notin label[prefix .. ^1] and prefix == 4:
     return false
   if url.len > MaxUrlLength:
@@ -632,7 +648,7 @@ proc parseInlines(text: string, references: References): seq[Node] =
       else:
         p.flush()
         if opener >= 0:
-          p.openers.setLen(opener)
+          p.openers.delete(opener)
         p.pending.add(c)
         inc p.pos
     of '<':
@@ -687,8 +703,13 @@ proc isThematicBreak(line: string): bool =
   count >= 3
 
 proc fenceLength(line: string): int =
-  ## Number of backticks if the line is a fence, else 0.
-  let s = line.strip()
+  ## Number of backticks if the line is a fence after up to 3 spaces, else 0.
+  var first = 0
+  while first < line.len and line[first] == ' ':
+    inc first
+  if first > 3 or first >= line.len:
+    return 0
+  let s = line[first .. ^1].strip(leading = false)
   var n = 0
   while n < s.len and s[n] == '`':
     inc n
@@ -698,7 +719,12 @@ proc fenceLength(line: string): int =
 
 proc isFenceClose(line: string, n: int): bool =
   ## Tests whether a line closes the current backtick fence.
-  let s = line.strip()
+  var first = 0
+  while first < line.len and line[first] == ' ':
+    inc first
+  if first > 3 or first >= line.len:
+    return false
+  let s = line[first .. ^1].strip(leading = false)
   s.len >= n and s.allCharsInSet({'`'})
 
 proc setextLevel(line: string): int =
@@ -1147,7 +1173,8 @@ proc toHtml*(node: Node): string {.gcsafe, raises: [].} =
     else:
       "<p>" & childrenHtml(node) & "</p>\n"
   of Heading:
-    "<h" & $node.level & ">" & childrenHtml(node) & "</h" & $node.level & ">\n"
+    let level = clamp(node.level, 1, 6)
+    "<h" & $level & ">" & childrenHtml(node) & "</h" & $level & ">\n"
   of Blockquote:
     "<blockquote>\n" & childrenHtml(node) & "</blockquote>\n"
   of ThematicBreak:
@@ -1214,9 +1241,15 @@ proc toHtml*(node: Node): string {.gcsafe, raises: [].} =
     else:
       escapeHtml(node.alt)
   of Embed:
-    "<div class=\"video-container\"><iframe width=\"853\" height=\"480\" src=\"" &
-      escapeHtml(node.url) &
-      "\" frameborder=\"0\" allowfullscreen></iframe></div>"
+    if isSafeUrl(node.url):
+      let title =
+        if node.title.len > 0: " title=\"" & escapeHtml(node.title) & "\""
+        else: ""
+      "<div class=\"video-container\"><iframe width=\"853\" height=\"480\" src=\"" &
+        escapeHtml(node.url) & "\"" & title &
+        " frameborder=\"0\" allowfullscreen></iframe></div>"
+    else:
+      ""
   of SoftBreak:
     "\n"
   of HardBreak:

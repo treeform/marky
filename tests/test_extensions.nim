@@ -95,6 +95,9 @@ proc testExtensions*() =
   check("~~gone~~ and ~~**bold**~~",
     "<p><del>gone</del> and <del><strong>bold</strong></del></p>\n")
   check("~~unfinished", "<p>~~unfinished</p>\n")
+  check("[a *b] c*", "<p>[a <em>b] c</em></p>\n")
+  check("[*a [b] c*](/x)", "<p><a href=\"/x\"><em>a [b] c</em></a></p>\n")
+  check("[[a *b] c*](/x)", "<p><a href=\"/x\">[a <em>b] c</em></a></p>\n")
   check("`*literal* _literal_ ~~literal~~`",
     "<p><code>*literal* _literal_ ~~literal~~</code></p>\n")
   doAssert parseInlines("*x*")[0].kind == Emphasis
@@ -162,13 +165,20 @@ proc testExtensions*() =
     "<p><a href=\"/target\">https://example.com</a></p>\n")
   check("`https://example.com`",
     "<p><code>https://example.com</code></p>\n")
+  check("\"https://example.com\" and 'https://example.com'",
+    "<p>&quot;<a href=\"https://example.com\">https://example.com</a>&quot; " &
+    "and '<a href=\"https://example.com\">https://example.com</a>'</p>\n")
+  check("See https://example.com; next",
+    "<p>See <a href=\"https://example.com\">https://example.com</a>; next</p>\n")
+  check("Visit www.example.com",
+    "<p>Visit <a href=\"https://www.example.com\">www.example.com</a></p>\n")
 
   echo "Testing exact autolink URL limits."
   let
     prefix = "https://example.com/"
     longest = prefix & repeat('x', MaxUrlLength - prefix.len)
     webPrefix = "www.example.com/"
-    longestWeb = webPrefix & repeat('x', MaxUrlLength - 7 - webPrefix.len)
+    longestWeb = webPrefix & repeat('x', MaxUrlLength - 8 - webPrefix.len)
     longestEmail = repeat('x', MaxUrlLength - 7 - "@example.com".len) &
       "@example.com"
   for brackets in [false, true]:

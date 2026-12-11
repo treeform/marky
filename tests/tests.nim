@@ -50,6 +50,9 @@ doAssert html("````\n```\n````") == "<pre><code>```\n</code></pre>\n"
 doAssert html("```\n```") == "<pre><code></code></pre>\n"
 doAssert html("```<script>\nx\n```") ==
   "<pre><code class=\"language-&lt;script&gt;\">x\n</code></pre>\n"
+doAssert html("   ```\ncode\n   ```") == "<pre><code>code\n</code></pre>\n"
+doAssert html("    ```nim\ncode") == "<p>```nim\ncode</p>\n"
+doAssert html("```\n    ```\n```") == "<pre><code>    ```\n</code></pre>\n"
 
 echo "Testing strong."
 doAssert html("**a**") == "<p><strong>a</strong></p>\n"
@@ -132,6 +135,22 @@ doAssert html("![](https://www.youtube.com/embed/g4jWiTtYDrM)") ==
   Embed & "\n"
 doAssert html("![](https://www.youtube.com/watch?v=g4jWiTtYDrM&t=10)") ==
   Embed & "\n"
+doAssert html("![](https://www.youtube.com/watch?t=10&v=g4jWiTtYDrM)") ==
+  Embed & "\n"
+doAssert html("![](http://youtube.com/watch?v=g4jWiTtYDrM)") ==
+  Embed & "\n"
+doAssert html("![](http://youtube.com/embed/g4jWiTtYDrM)") ==
+  Embed & "\n"
+doAssert html("![](https://youtu.be/g4jWiTtYDrM \"Demo <video>\")") ==
+  "<div class=\"video-container\"><iframe width=\"853\" height=\"480\" " &
+  "src=\"https://www.youtube.com/embed/g4jWiTtYDrM\" " &
+  "title=\"Demo &lt;video&gt;\" frameborder=\"0\" allowfullscreen>" &
+  "</iframe></div>\n"
+doAssert Node(kind: marky.Embed, url: "javascript:alert(1)").toHtml() == ""
+doAssert Node(kind: Heading, level: 0, children: @[Node(kind: Text, text: "x")]).toHtml() ==
+  "<h1>x</h1>\n"
+doAssert Node(kind: Heading, level: 9, children: @[Node(kind: Text, text: "x")]).toHtml() ==
+  "<h6>x</h6>\n"
 doAssert html("![](https://www.youtube.com/user/Someone)") ==
   "<p><img src=\"https://www.youtube.com/user/Someone\" alt=\"\" /></p>\n"
 doAssert html("![](https://www.youtube.com/watch?v=\"><script>)") ==
